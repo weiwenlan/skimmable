@@ -248,6 +248,20 @@ class V03(unittest.TestCase):
         blocks = json.loads(run("extract", str(md), "--json", "--min-chars", "1").stdout)
         self.assertTrue(blocks[0]["bold_claim"])
 
+    def test_br_separated_paragraphs_on_old_school_pages(self):
+        page = self.d / "pg.html"
+        page.write_text('<html><body><table><tr><td><font size="2">The first paragraph of an old essay that never uses p tags at all.'
+                        '<br><br>The second paragraph says the main point, which is that the habit compounds over decades.'
+                        '<br><br>A third paragraph keeps going with enough words to count as a real block of prose.'
+                        '<br><br>And a fourth closes the essay, still long enough to be offered as a candidate.</font></td></tr></table></body></html>',
+                        encoding="utf-8")
+        blocks = json.loads(run("extract", str(page), "--json").stdout)
+        self.assertEqual(len(blocks), 4)
+        out = self.d / "o.html"
+        r = run("apply", str(page), self.spans([{"i": 1, "spans": [{"quote": "the habit compounds over decades", "role": "kp"}]}]), "--out", str(out))
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(run("audit", str(out), "--baseline", str(page)).returncode, 0)
+
     def test_taste_prints_the_rules(self):
         r = run("taste")
         self.assertIn("# taste file:", r.stdout)

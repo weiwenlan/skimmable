@@ -23,7 +23,7 @@ In encyclopedic or reference text, where every paragraph reports a finding, mark
 
 Target for the whole document: **8–15% of prose characters added**. The audit fails above 18% added. The page's own bold is reported separately and never counts against you.
 
-Leave these alone: the dek or standfirst under the title (not the article's opening paragraphs, which are ordinary prose), captions, credits, tables, headings, footnotes and endnotes, references, link lists, map legends, route directions, block quotes and callouts. `extract` already skips these by element, class, id and ARIA role, and hides footnote markers and link URLs. It cannot know every page's naming, so treat its output as candidates: to leave a block unmarked, simply leave it out of `spans.json`.
+Leave these alone: the dek or standfirst under the title (not the article's opening paragraphs, which are ordinary prose), captions, credits, tables, headings, footnotes and endnotes, references, link lists, map legends, route directions, block quotes and callouts. `extract` already skips these by element, class, id and ARIA role, hides footnote markers and link URLs, and also finds paragraphs on old pages that separate them with `<br><br>` instead of `<p>`. It cannot know every page's naming, so treat its output as candidates: to leave a block unmarked, simply leave it out of `spans.json`.
 
 ## Workflow
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1 — 2026-12-07
+
+- Old-school pages with no `<p>` (text separated by `<br><br>`, often inside table cells, e.g. paulgraham.com) now yield paragraphs; they are added only where no `<p>`/`<li>` block exists.
+- Blocks starting with a bracketed note number (`[12] …`) are skipped as notes.
+
 ## 0.3.0 — 2026-12-07
 
 Second blind-evaluation round: raw English Wikipedia HTML, a second real Chinese Obsidian note, an English engineering post in GFM.

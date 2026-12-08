@@ -16,7 +16,7 @@ import argparse, difflib, html as H, json, os, re, sys, unicodedata
 from html.parser import HTMLParser
 from pathlib import Path
 
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 ROLES = ("kp", "n", "term")
 PRIORITY = {"kp": 0, "n": 1, "term": 2}
 # Matched against class/id names on word-part boundaries (so `nav` hits `site-nav`, not `canvas`).
@@ -188,6 +188,35 @@ class _Scan(HTMLParser):
         self.close_to(0, len(self.src))
 
 
+BR2 = re.compile(r"(?:<br\s*/?>\s*){2,}", re.I)
+OPEN_CONTAINER = re.compile(r"<(?:td|th|div|font|body|article|section|main|blockquote|center)\b[^>]*>", re.I)
+CLOSE_CONTAINER = re.compile(r"</(?:td|th|div|font|body|article|section|main|blockquote|center)\s*>", re.I)
+
+
+def br_pieces(src):
+    """Paragraphs written as text separated by <br><br> (old-school pages with no <p>)."""
+    scan = re.sub(r"(<(script|style|template|textarea)\b[^>]*>)(.*?)(</\2\s*>)",
+                  lambda m: m.group(1) + " " * len(m.group(3)) + m.group(4), src, flags=re.S | re.I)
+    scan = re.sub(r"<!--.*?-->", lambda m: " " * len(m.group(0)), scan, flags=re.S)
+    seps = list(BR2.finditer(scan))
+    if len(seps) < 3:
+        return []
+    out = []
+    for k, m in enumerate(seps):
+        if k == 0:
+            opener = None
+            for o in OPEN_CONTAINER.finditer(scan, 0, m.start()):
+                opener = o
+            start = opener.end() if opener else m.start()
+            out.append((start, m.start()))
+        end_next = seps[k + 1].start() if k + 1 < len(seps) else None
+        if end_next is None:
+            close = CLOSE_CONTAINER.search(scan, m.end())
+            end_next = close.start() if close else len(scan)
+        out.append((m.end(), end_next))
+    return [(a, b) for a, b in out if b > a and not re.search(r"<(?:p|ul|ol|table|h[1-6]|div)\b", scan[a:b], re.I)]
+
+
 def html_blocks(src, skip_re):
     """All <p>/<li> blocks (stable numbering), each flagged skipped or not."""
     alts = skip_re or ""
@@ -195,6 +224,9 @@ def html_blocks(src, skip_re):
     sc = _Scan(src, skip)
     sc.feed(src)
     sc.close()
+    for a, b in br_pieces(src):
+        if not any(x["start"] < b and a < x["end"] for x in sc.out):
+            sc.out.append({"start": a, "end": b, "section": "", "skip": ""})
     out = sorted(sc.out, key=lambda b: b["start"])
     for i, b in enumerate(out):
         b["i"] = i
@@ -479,6 +511,8 @@ def load(path, skip_re):
         b["bold_claim"] = best >= 15
         if not md and not b["skip"] and vis and sum(1 for c in vis if c.link) / len(vis) > 0.6:
             b["skip"] = "mostly links"
+        if not b["skip"] and re.match(r"^\[\d{1,3}\]\s", b["text"]):
+            b["skip"] = "numbered note"
     return src, md, blocks
 
 
