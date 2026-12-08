@@ -1,6 +1,6 @@
 {
   "name": "skimmable",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Semantic reading emphasis for long-form HTML and Markdown: one key sentence per paragraph, key numbers, first-mention terms — anchored to verbatim quotes so no word ever changes.",
   "author": { "name": "weiwenlan", "url": "https://github.com/weiwenlan" },
   "homepage": "https://github.com/weiwenlan/skimmable",

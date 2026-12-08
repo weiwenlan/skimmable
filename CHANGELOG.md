@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1 — 2026-12-08
+
+- Root `plugin.json` (Agent Plugins 1.0.0) so the skill installs as a GitHub Copilot CLI plugin and can be listed in awesome-copilot. Claude Code keeps using `.claude-plugin/`.
+
 ## 0.5.0 — 2026-12-07
 
 - **Renamed to `skimmable`** (was `reading-emphasis`). GitHub redirects the old URL. Install with `npx skills add weiwenlan/skimmable`.

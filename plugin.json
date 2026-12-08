@@ -1,0 +1,23 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "skimmable",
+  "version": "0.5.1",
+  "description": "Make any long page skimmable without changing a word: marks one key sentence per paragraph, the numbers that carry the argument, and key terms in long-form HTML or Markdown, anchored to verbatim quotes. English and Chinese.",
+  "author": {
+    "name": "weiwenlan",
+    "url": "https://github.com/weiwenlan"
+  },
+  "repository": "https://github.com/weiwenlan/skimmable",
+  "homepage": "https://github.com/weiwenlan/skimmable",
+  "license": "MIT",
+  "keywords": [
+    "reading",
+    "highlighting",
+    "skim",
+    "markdown",
+    "html",
+    "obsidian",
+    "writing",
+    "chinese"
+  ]
+}

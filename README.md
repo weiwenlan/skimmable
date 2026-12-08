@@ -41,6 +41,9 @@ npx skills add weiwenlan/skimmable
 # Claude Code plugin
 /plugin marketplace add weiwenlan/skimmable
 /plugin install skimmable@skimmable
+
+# GitHub Copilot CLI plugin
+copilot plugin install weiwenlan/skimmable
 ```
 
 Or copy `skills/skimmable/` into your agent's skills folder. You need Python 3.10 or later; the script uses only the standard library and has no other dependencies.

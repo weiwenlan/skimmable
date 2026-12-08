@@ -17,7 +17,7 @@ import argparse, difflib, html as H, json, os, re, sys, unicodedata
 from html.parser import HTMLParser
 from pathlib import Path
 
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 ROLES = ("kp", "n", "term")
 PRIORITY = {"kp": 0, "n": 1, "term": 2}
 # Matched against class/id names on word-part boundaries (so `nav` hits `site-nav`, not `canvas`).

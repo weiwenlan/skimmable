@@ -49,6 +49,9 @@ npx skills add weiwenlan/skimmable
 # Claude Code 插件
 /plugin marketplace add weiwenlan/skimmable
 /plugin install skimmable@skimmable
+
+# GitHub Copilot CLI 插件
+copilot plugin install weiwenlan/skimmable
 ```
 
 也可以直接把 `skills/skimmable/` 拷进你 agent 的 skills 目录。需要 Python 3.10 以上，只用标准库，没有其他依赖。
