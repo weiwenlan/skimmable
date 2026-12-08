@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """reading-emphasis: semantic emphasis for long-form HTML / Markdown.
 
-  emph.py extract PAGE [--min-chars 60] [--show-skipped] [--json]
+  emph.py extract PAGE [--min-chars 40] [--show-skipped] [--json]
   emph.py apply   PAGE SPANS.json --out OUT [--accent HEX] [--accent-dark HEX] [--ink HEX] [--ink-dark HEX]
   emph.py audit   PAGE [--baseline BEFORE] [--top 5]
   emph.py reset   PAGE --out OUT
@@ -16,14 +16,15 @@ import argparse, difflib, html as H, json, os, re, sys, unicodedata
 from html.parser import HTMLParser
 from pathlib import Path
 
-VERSION = "0.2.1"
+VERSION = "0.3.0"
 ROLES = ("kp", "n", "term")
 PRIORITY = {"kp": 0, "n": 1, "term": 2}
 # Matched against class/id names on word-part boundaries (so `nav` hits `site-nav`, not `canvas`).
 DEFAULT_SKIP = (r"hero|credits?|captions?|sources?|foot-?notes?|end-?notes?|bibliography|colophon|meta(data)?|kicker|lede|"
                 r"toc|toccolours|nav|navbox|navbar|byline|breadcrumbs?|legend|route|itinerary|verdict|boundary|related|"
                 r"refs?|references|reflist|infobox|sidebar|hatnote|ambox|catlinks|printfooter|noprint|gallery|"
-                r"thumbcaption|shortdescription|mw-editsection|share|social|newsletter|cookie|banner|promo|advert|comments?")
+                r"thumbcaption|shortdescription|mw-editsection|share|social|newsletter|cookie|banner|promo|advert|comments?|"
+                r"dek|standfirst|subhead|deck")
 SKIP_ROLES = {"doc-endnotes", "doc-footnote", "doc-bibliography", "doc-pullquote", "navigation", "contentinfo", "note"}
 SKIP_ANCESTORS = {"table", "figure", "figcaption", "nav", "footer", "aside", "blockquote", "script", "style",
                   "template", "code", "pre", "svg", "header"}
@@ -46,10 +47,11 @@ def is_md(path):
 
 class C:
     """One visible-or-hidden character of a block with its raw offsets and context."""
-    __slots__ = ("ch", "a", "b", "hidden", "bold", "role", "syntax")
+    __slots__ = ("ch", "a", "b", "hidden", "bold", "role", "syntax", "link")
 
-    def __init__(self, ch, a, b, hidden=False, bold=False, role=None, syntax=False):
+    def __init__(self, ch, a, b, hidden=False, bold=False, role=None, syntax=False, link=False):
         self.ch, self.a, self.b, self.hidden, self.bold, self.role, self.syntax = ch, a, b, hidden, bold, role, syntax
+        self.link = link
 
 
 # ---------- HTML ----------
@@ -94,10 +96,11 @@ def html_chars(raw):
             text, a, b = raw[i], i, i + 1
             i += 1
         hidden = any(t in ("sup", "script", "style") for t, _ in stack)
-        bold = any(t in ("strong", "b") and r is None for t, r in stack)
+        bold = any(t in ("strong", "b", "mark") and r is None for t, r in stack)
         role = next((r for _, r in reversed(stack) if r), None)
+        link = any(t == "a" for t, _ in stack)
         for ch in text:
-            out.append(C(ch, a, b, hidden=hidden, bold=bold, role=role))
+            out.append(C(ch, a, b, hidden=hidden, bold=bold, role=role, link=link))
     return out
 
 
@@ -241,13 +244,14 @@ MD_ATOMIC = [  # (kind, regex) regions a span may contain whole but never cut, a
     ("comment", re.compile(r"%%.*?%%", re.S)),
     ("wikilink", re.compile(r"!?\[\[[^\]\n]+\]\]")),
     ("fnref", re.compile(r"\[\^[^\]\n]+\]")),
-    ("url", re.compile(r"(?<=\])\([^)\s]+(?:\s+\"[^\"]*\")?\)")),
+    ("url", re.compile(r"(?<=\])(?:\([^)\s]+(?:\s+\"[^\"]*\")?\)|\[[^\]\n]*\])")),  # (url) or [ref] label
     ("autolink", re.compile(r"<https?://[^>\s]+>|(?<![(\[<])https?://[^\s)\]>]+")),
 ]
 MD_NEST = [  # regions a span may contain whole, may sit inside (kp only), never cut
     ("bold", re.compile(r"(\*\*|__)(?=\S)(.+?)(?<=\S)\1")),
     ("highlight", re.compile(r"==(?=\S)(.+?)(?<=\S)==")),
-    ("link", re.compile(r"(?<!!)\[(?!\^)([^\]\n]+)\](?=\()")),
+    ("link", re.compile(r"(?<![!\[])\[(?![\^\[])([^\]\n]+)\](?=[(\[])")),
+    ("markhtml", re.compile(r"<mark>(.+?)</mark>")),
 ]
 
 
@@ -255,10 +259,19 @@ def md_regions(raw):
     regs = []
     for kind, rx in MD_ATOMIC + MD_NEST:
         for m in rx.finditer(raw):
-            if kind in ("bold", "highlight"):
-                inner = (m.start() + len(m.group(1)) if kind == "bold" else m.start() + 2, m.end() - (len(m.group(1)) if kind == "bold" else 2))
-            elif kind == "link":
+            if kind in ("bold", "code"):
+                w = len(m.group(1))
+                inner = (m.start() + w, m.end() - w)
+            elif kind == "highlight":
+                inner = (m.start() + 2, m.end() - 2)
+            elif kind == "markhtml":
+                inner = (m.start() + 6, m.end() - 7)
+            elif kind in ("link", "math"):
                 inner = (m.start() + 1, m.end() - 1)
+            elif kind == "wikilink":
+                body = m.group(0)
+                bar = body.find("|")
+                inner = (m.start() + (bar + 1 if bar >= 0 else body.index("[[") + 2), m.end() - 2)
             else:
                 inner = (m.start(), m.end())
             regs.append({"kind": kind, "a": m.start(), "b": m.end(), "ia": inner[0], "ib": inner[1]})
@@ -275,13 +288,15 @@ def md_chars(raw):
         if r["kind"] in ("comment", "fnref", "url"):
             for k in range(r["a"], r["b"]):
                 hidden[k] = True
-        if r["kind"] == "wikilink":
-            body = raw[r["a"]:r["b"]]
-            bar = body.find("|")
-            if bar >= 0:  # [[target|alias]]: only the alias is visible
-                for k in range(r["a"], r["a"] + bar + 1):
-                    hidden[k] = True
-        if r["kind"] in ("bold", "highlight"):
+        if r["kind"] == "wikilink":  # [[target|alias]]: only the alias is visible
+            for k in range(r["a"], r["ia"]):
+                hidden[k] = True
+            for k in range(r["ib"], r["b"]):
+                syntax[k] = True
+        if r["kind"] in ("code", "math", "link"):
+            for k in list(range(r["a"], r["ia"])) + list(range(r["ib"], r["b"])):
+                syntax[k] = True
+        if r["kind"] in ("bold", "highlight", "markhtml"):
             arr = bold if r["kind"] == "bold" else mark
             for k in range(r["ia"], r["ib"]):
                 arr[k] = True
@@ -348,6 +363,9 @@ def md_blocks(src):
             add(i, j, "blockquote/callout")
             i = j
             continue
+        if re.match(r"^\[[^\]^][^\]]*\]:\s*\S", s):  # reference-link definition
+            i += 1
+            continue
         if re.match(r"^\[\^[^\]]+\]:", s):
             j = i + 1
             while j < len(lines) and lines[j].startswith(("    ", "\t")):
@@ -376,32 +394,42 @@ def md_blocks(src):
     return out
 
 
+SNAP = ("bold", "highlight", "markhtml", "link", "code", "math", "wikilink", "autolink")
+
+
 def md_check(raw, regs, a, b, role):
     """Return adjusted (a, b) or a reason string."""
     if "\n" in raw[a:b]:
         return "crosses a line break"
     for r in regs:  # a span covering a region's whole text takes the region's markers with it
-        if r["kind"] not in ("bold", "highlight", "link"):
+        if r["kind"] not in SNAP:
             continue
         if a == r["ia"] and b >= r["ib"]:
             a = r["a"]
-        if b == r["ib"] and a <= r["ia"]:
-            if r["kind"] == "link":
-                url = next((u for u in regs if u["kind"] == "url" and u["a"] == r["b"]), None)
-                b = url["b"] if url else r["b"]
-            else:
-                b = r["b"]
+        if b == r["ib"] and a <= r["a"]:
+            url = next((u for u in regs if u["kind"] == "url" and u["a"] == r["b"]), None) if r["kind"] == "link" else None
+            b = url["b"] if url else r["b"]
     for r in regs:
         inside = r["a"] <= a and b <= r["b"]
+        exact = a == r["a"] and b == r["b"]
         a_in, b_in = r["a"] < a < r["b"], r["a"] < b < r["b"]
-        if inside and r["kind"] in ("code", "math", "comment", "wikilink", "fnref", "url", "autolink"):
+        if inside and r["kind"] in ("comment", "fnref", "url"):
             return f"inside {r['kind']}"
-        if inside and r["kind"] in ("bold", "highlight") and (role != "kp" or r["kind"] == "highlight"):
+        if inside and not exact and r["kind"] in ("code", "math", "wikilink", "autolink"):
+            return f"inside {r['kind']}"
+        if inside and r["kind"] in ("bold", "highlight", "markhtml") and (role != "kp" or r["kind"] != "bold"):
             return "already emphasised"
-        if inside and r["kind"] == "link" and not (r["ia"] <= a and b <= r["ib"]) and not (a == r["a"]):
+        if inside and r["kind"] == "link" and not (r["ia"] <= a and b <= r["ib"]) and a != r["a"]:
             return "cuts link"
         if a_in != b_in:
             return f"cuts {r['kind']}"
+    if role in ("n", "term"):  # plain bold next to existing bold reads as one run
+        for r in regs:
+            if r["kind"] != "bold":
+                continue
+            gap = raw[r["b"]:a] if r["b"] <= a else raw[b:r["a"]] if b <= r["a"] else None
+            if gap is not None and len(gap) <= 3 and not re.search(r"\w", gap):
+                return "touches existing bold"
     return a, b
 
 
@@ -412,17 +440,22 @@ def chars_of(raw, md):
 
 
 def visible_text(chars, show_bold=True):
-    out, prev_bold = [], False
+    out, prev = [], None
     for c in chars:
         if c.hidden or c.syntax:
             continue
-        b = show_bold and c.bold and c.role is None
-        if b != prev_bold:
-            out.append("**")
-            prev_bold = b
+        cur = None
+        if show_bold:
+            cur = "==" if c.role == "kp" else "**" if c.bold and c.role is None else None
+        if cur != prev:
+            if prev:
+                out.append(prev)
+            if cur:
+                out.append(cur)
+            prev = cur
         out.append(c.ch)
-    if prev_bold:
-        out.append("**")
+    if prev:
+        out.append(prev)
     return re.sub(r"\s+", " ", "".join(out)).strip()
 
 
@@ -436,15 +469,25 @@ def load(path, skip_re):
         b["text"] = visible_text(chars, show_bold=False)
         b["display"] = visible_text(chars, show_bold=True)
         vis = [c for c in chars if not c.hidden and not c.syntax and not c.ch.isspace()]
-        b["bold_share"] = (sum(1 for c in vis if c.bold) / len(vis)) if vis else 0
+        b["len"] = len(vis)
+        emph = [c.bold or c.role == "kp" for c in vis]
+        b["bold_share"] = (sum(emph) / len(vis)) if vis else 0
+        run = best = 0
+        for e in emph:
+            run = run + 1 if e else 0
+            best = max(best, run)
+        b["bold_claim"] = best >= 15
+        if not md and not b["skip"] and vis and sum(1 for c in vis if c.link) / len(vis) > 0.6:
+            b["skip"] = "mostly links"
     return src, md, blocks
 
 
 def cmd_extract(a):
     _, _, blocks = load(a.page, a.skip_class)
-    shown = [b for b in blocks if len(b["text"]) >= a.min_chars and (a.show_skipped or not b["skip"])]
+    shown = [b for b in blocks if b["len"] >= a.min_chars and (a.show_skipped or not b["skip"])]
     if a.json:
-        print(json.dumps([{"i": b["i"], "section": b["section"], "text": b["display"], "bold_share": round(b["bold_share"], 2),
+        print(json.dumps([{"i": b["i"], "section": b["section"], "text": b["display"], "chars": b["len"],
+                           "bold_share": round(b["bold_share"], 2), "bold_claim": b["bold_claim"],
                            **({"skipped": b["skip"]} if b["skip"] else {})} for b in shown], ensure_ascii=False, indent=1))
     else:
         last = None
@@ -452,11 +495,12 @@ def cmd_extract(a):
             if b["section"] != last:
                 print(f"\n## {b['section'] or '(no section)'}")
                 last = b["section"]
-            flags = (" ALREADY-BOLD" if b["bold_share"] >= 0.5 else "") + (f" SKIPPED({b['skip']})" if b["skip"] else "")
-            print(f"[{b['i']}] ({len(b['text'])}){flags} {b['display']}")
+            flags = (" ALREADY-BOLD" if b["bold_share"] >= 0.5 else " HAS-BOLD-CLAIM" if b["bold_claim"] else "") + \
+                (f" SKIPPED({b['skip']})" if b["skip"] else "")
+            print(f"[{b['i']}] ({b['len']}){flags} {b['display']}")
     hidden = sum(1 for b in blocks if b["skip"])
-    print(f"\n{len(shown)} blocks shown (>= {a.min_chars} chars); {hidden} skipped by structure; "
-          f"existing bold shown as **…**", file=sys.stderr)
+    print(f"\n{len(shown)} blocks shown (>= {a.min_chars} visible chars); {hidden} skipped by structure "
+          f"(--show-skipped lists them); existing bold shown as **…**, existing highlights as ==…==", file=sys.stderr)
     return 0
 
 
@@ -465,7 +509,7 @@ def find(chars, quote, role):
     sig = [(fold(c.ch), k) for k, c in enumerate(chars) if not c.hidden and not c.syntax and not c.ch.isspace()]
     hay = "".join(f for f, _ in sig)
     flat = [k for f, k in sig for _ in f]
-    quote = quote.replace("**", "").replace("==", "")  # extract shows existing bold as **…**
+    quote = quote.replace("**", "").replace("==", "")  # extract shows existing bold/highlights as **…** / ==…==
     needle = "".join(fold(ch) for ch in quote if not ch.isspace())
     if not needle:
         return None
@@ -487,9 +531,11 @@ def find(chars, quote, role):
         return first, last
 
 
-def wrap(md, role):
+def wrap(md, role, kp_style="highlight"):
     if md:
-        return ("==", "==") if role == "kp" else ("**", "**")
+        if role == "kp":
+            return {"highlight": ("==", "=="), "mark": ("<mark>", "</mark>"), "bold": ("**", "**")}[kp_style]
+        return ("**", "**")
     return {"kp": ('<strong class="re-kp" data-re="kp">', "</strong>"),
             "n": ('<span class="re-n" data-re="n">', "</span>"),
             "term": ('<strong class="re-term" data-re="term">', "</strong>")}[role]
@@ -510,8 +556,13 @@ def to_hex(rgb):
     return "#" + "".join(f"{c:02x}" for c in rgb)
 
 
-DARK_SEL = ':root[data-theme="dark"], :root.dark, html.dark, body.dark, :root[data-color-scheme="dark"]'
-LIGHT_SEL = ':root:not([data-theme="light"]):not(.light):not([data-color-scheme="light"])'
+# Page-level theme switches seen in the wild: generic data-theme/.dark, GitHub (data-color-mode),
+# Bootstrap (data-bs-theme), Tailwind/daisyUI (.dark, data-theme), Wikipedia (skin-theme-clientpref-night/day).
+DARK_SEL = (':root[data-theme="dark"], :root.dark, html.dark, body.dark, :root[data-color-scheme="dark"], '
+            ':root[data-color-mode="dark"], :root[data-bs-theme="dark"], :root[data-mode="dark"], html.theme-dark, '
+            'body.theme-dark, html.skin-theme-clientpref-night')
+LIGHT_SEL = (':root:not([data-theme="light"]):not(.light):not([data-color-scheme="light"]):not([data-color-mode="light"])'
+             ':not([data-bs-theme="light"]):not([data-mode="light"]):not(.theme-light):not(.skin-theme-clientpref-day)')
 
 
 def css_block(accent, accent_dark, ink, ink_dark):
@@ -533,7 +584,8 @@ p strong.re-term, li strong.re-term {{ color: inherit; font-family: inherit; fon
 
 def strip_html_emphasis(src):
     """Remove the CSS block and every wrapper this skill added."""
-    src = re.sub(re.escape(CSS_START) + r".*?" + re.escape(CSS_END) + r"\n?", "", src, flags=re.S)
+    src = re.sub(r'<style id="reading-emphasis">.*?</style>\n?', "", src, flags=re.S)
+    src = re.sub(re.escape(CSS_START) + r".*?" + re.escape(CSS_END) + r"\n?", "", src, flags=re.S)  # ≤0.2 placement
     opener = re.compile(r'<(strong|span)\b[^>]*data-re="(?:kp|n|term)"[^>]*>')
     while True:
         m = opener.search(src)
@@ -597,8 +649,8 @@ def cmd_apply(a):
             if md:
                 res = md_check(raw, regs, ra, rb, s["role"])
                 if isinstance(res, str):
-                    (notes if res == "already emphasised" else problems).append(
-                        f"{'SKIPPED' if res == 'already emphasised' else ''}[{i}] {s['role']} {res}: {s['quote'][:40]}")
+                    soft = res in ("already emphasised", "touches existing bold")
+                    (notes if soft else problems).append(f"{'SKIPPED ' if soft else ''}[{i}] {s['role']} {res}: {s['quote'][:40]}")
                     continue
                 ra, rb = res
             else:
@@ -610,17 +662,21 @@ def cmd_apply(a):
             wraps.append((ra, rb, s["role"]))
             counts[s["role"]] += 1
         for ra, rb, role in sorted(wraps, reverse=True):
-            o, c = wrap(md, role)
+            o, c = wrap(md, role, a.kp_style)
             raw = raw[:ra] + o + raw[ra:rb] + c + raw[rb:]
         edits.append((b["start"], b["end"], raw))
     for start, end, raw in sorted(edits, reverse=True):
         src = src[:start] + raw + src[end:]
     if not md:
         css = css_block(a.accent, a.accent_dark, a.ink, a.ink_dark)
-        if "</style>" in src:
-            src = src.replace("</style>", css + "</style>", 1)
+        tag = f'<style id="reading-emphasis">\n{css}</style>\n'
+        m = re.search(r"</head\s*>", src, re.I)
+        if m:
+            src = src[:m.start()] + tag + src[m.start():]
         else:
-            src = re.sub(r"</head>", f"<style>\n{css}</style>\n</head>", src, count=1, flags=re.I)
+            m = re.search(r"<body\b[^>]*>", src, re.I)
+            at = m.end() if m else 0
+            src = src[:at] + tag + src[at:]
     Path(a.out).write_text(src, encoding="utf-8")
     for n in notes:
         print(n if n.startswith(("RELOCATED", "SKIPPED")) else "NOTE " + n)
@@ -651,7 +707,7 @@ def md_only_markers_added(before, after):
     for op, i1, i2, j1, j2 in sm.get_opcodes():
         if op == "equal":
             continue
-        if op == "insert" and set(after[j1:j2]) <= {"=", "*"}:
+        if op == "insert" and re.fullmatch(r"(?:[=*]|</?mark>)+", after[j1:j2]):
             continue
         line = before.count("\n", 0, i1) + 1
         return f"line {line}: {op} {before[i1:i2][:30]!r} → {after[j1:j2][:30]!r}"
@@ -692,7 +748,7 @@ def cmd_audit(a):
         if len(base_list) == len(blocks):
             base_by_start = {id(b): bb for b, bb in zip(blocks, base_list)}
     prose = existing = added = kp_total = n_total = long_n = bare = 0
-    rows = []
+    rows, sections = [], {}
     for b in blocks:
         vis = [c for c in b["chars"] if not c.hidden and not c.syntax and not c.ch.isspace()]
         if not vis:
@@ -725,6 +781,10 @@ def cmd_audit(a):
         kp_total += kp_n
         n_total += n_n
         rows.append((ad / L, b["i"], b["text"][:28], ad, L))
+        if L >= 60:
+            sec = sections.setdefault(b["section"], [0, 0])
+            sec[0] += 1
+            sec[1] += kp_n > 0
         if kp_n > 1:
             errors.append(f"[{b['i']}] {kp_n} key sentences in one block: {b['text'][:24]}…")
         if kp_chars > 0.6 * L:
@@ -743,6 +803,10 @@ def cmd_audit(a):
         warns.append(f"page total {share + base_share:.1%} (existing bold {base_share:.1%} + added {share:.1%}) is loud — prefer numbers-only in already-bold blocks")
     if long_n and bare / long_n > 0.5:
         warns.append(f"{bare}/{long_n} long blocks have no anchor at all")
+    for name, (total, with_kp) in sections.items():
+        if total >= 4 and with_kp / total > 0.8:
+            warns.append(f"section “{name or '(no section)'}” has a key sentence in {with_kp}/{total} paragraphs — "
+                         f"striped; keep about every other one")
     for w in warns:
         print("WARN", w)
     for e in errors:
@@ -754,7 +818,7 @@ def cmd_audit(a):
             print(f"  [{i}] {s:.0%} ({ad}/{L}) {t}…")
     md_note = "" if not md or a.baseline else " (Markdown without --baseline: highlights only)"
     print(f"emphasis: {kp_total} kp, {n_total} numbers, added {share:.1%}, existing bold {base_share:.1%}, "
-          f"bare long blocks {bare}/{long_n}{md_note} → {'PASS' if not errors else 'FAIL'}")
+          f"unanchored long blocks {bare}/{long_n}{md_note} → {'PASS' if not errors else 'FAIL'}")
     return 0 if not errors else 1
 
 
@@ -766,7 +830,9 @@ def taste_path():
 
 
 def cmd_taste(a):
-    print(taste_path())
+    path = taste_path()
+    print(f"# taste file: {path}\n")
+    print(path.read_text(encoding="utf-8"))
     return 0
 
 
@@ -774,14 +840,16 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--version", action="version", version=f"reading-emphasis {VERSION}")
     sub = p.add_subparsers(dest="cmd", required=True)
-    e = sub.add_parser("extract"); e.add_argument("page"); e.add_argument("--min-chars", type=int, default=60)
+    e = sub.add_parser("extract"); e.add_argument("page"); e.add_argument("--min-chars", type=int, default=40)
     e.add_argument("--show-skipped", action="store_true"); e.add_argument("--json", action="store_true")
     ap = sub.add_parser("apply"); ap.add_argument("page"); ap.add_argument("spans"); ap.add_argument("--out", required=True)
     ap.add_argument("--accent", default="#E8B23D", help="marker colour (the page's accent)")
     ap.add_argument("--accent-dark", default="", help="marker colour in dark mode (default: --accent lightened)")
     ap.add_argument("--ink", default="", help="number colour (distinct from body text, links and existing bold); empty = inherit")
     ap.add_argument("--ink-dark", default="", help="number colour in dark mode (default: --ink lightened)")
-    ap.add_argument("--allow-unmatched", action="store_true")
+    ap.add_argument("--kp-style", choices=["highlight", "mark", "bold"], default="highlight",
+                    help="Markdown only: key sentences as ==highlight== (Obsidian, Typora), <mark> (GitHub, most renderers) or **bold**")
+    ap.add_argument("--allow-unmatched", action="store_true", help="exit 0 even if some quotes did not match (output is written either way)")
     r = sub.add_parser("reset"); r.add_argument("page"); r.add_argument("--out", required=True)
     au = sub.add_parser("audit"); au.add_argument("page"); au.add_argument("--baseline")
     au.add_argument("--top", type=int, default=5); au.add_argument("--top-always", action="store_true")

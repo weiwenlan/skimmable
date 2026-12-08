@@ -198,5 +198,61 @@ class RealWorldHtml(unittest.TestCase):
         self.assertTrue(all(b["section"] == "Background" for b in blocks))
 
 
+class V03(unittest.TestCase):
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+
+    def spans(self, blocks):
+        sp = self.d / "s.json"
+        sp.write_text(json.dumps({"blocks": blocks}, ensure_ascii=False), encoding="utf-8")
+        return str(sp)
+
+    def test_css_goes_into_head_and_follows_wikipedia_theme(self):
+        page = self.d / "p.html"
+        page.write_text('<html><head><title>t</title></head><body><style>.tmpl{}</style>'
+                        '<p>The paragraph says that the line closed after twelve years of losses.</p></body></html>', encoding="utf-8")
+        out = self.d / "o.html"
+        run("apply", str(page), self.spans([{"i": 0, "spans": [{"quote": "twelve years", "role": "n"}]}]), "--out", str(out), "--ink", "#123456")
+        html = out.read_text(encoding="utf-8")
+        self.assertLess(html.index('<style id="reading-emphasis">'), html.index("</head>"))
+        self.assertIn(".tmpl{}</style>", html)
+        self.assertIn("skin-theme-clientpref-night", html)
+        self.assertIn(":not(.skin-theme-clientpref-day)", html)
+        reset = self.d / "r.html"
+        run("reset", str(out), "--out", str(reset))
+        self.assertEqual(reset.read_text(encoding="utf-8"), page.read_text(encoding="utf-8"))
+
+    def test_markdown_reference_links_code_spans_and_mark_style(self):
+        md = self.d / "n.md"
+        md.write_text("Read [the SRE book][sre] before tuning `max_connections=400` again, because the pool starved.\n\n[sre]: https://x.org\n", encoding="utf-8")
+        out = self.d / "o.md"
+        r = run("apply", str(md), self.spans([{"i": 0, "spans": [{"quote": "Read the SRE", "role": "kp"}]}]), "--out", str(out))
+        self.assertIn("cuts link", r.stdout)
+        r = run("apply", str(md), self.spans([{"i": 0, "spans": [{"quote": "the pool starved", "role": "kp"},
+                                                                 {"quote": "max_connections=400", "role": "n"},
+                                                                 {"quote": "the SRE book", "role": "term"}]}]),
+                "--out", str(out), "--kp-style", "mark")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        text = out.read_text(encoding="utf-8")
+        self.assertIn("<mark>the pool starved</mark>", text)
+        self.assertIn("**`max_connections=400`**", text)
+        self.assertIn("**[the SRE book][sre]**", text)
+        self.assertEqual(run("audit", str(out), "--baseline", str(md)).returncode, 0)
+
+    def test_numbers_touching_existing_bold_are_skipped_and_claims_flagged(self):
+        md = self.d / "n.md"
+        md.write_text("下降到 9.9%，**用户的实际感受并没有因此变好，这才是关键的地方**，原因还要往下看一层才清楚。\n", encoding="utf-8")
+        out = self.d / "o.md"
+        r = run("apply", str(md), self.spans([{"i": 0, "spans": [{"quote": "9.9%", "role": "n"}]}]), "--out", str(out))
+        self.assertIn("touches existing bold", r.stdout)
+        blocks = json.loads(run("extract", str(md), "--json", "--min-chars", "1").stdout)
+        self.assertTrue(blocks[0]["bold_claim"])
+
+    def test_taste_prints_the_rules(self):
+        r = run("taste")
+        self.assertIn("# taste file:", r.stdout)
+        self.assertIn("KEEP", r.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

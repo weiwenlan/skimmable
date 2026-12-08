@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0 — 2026-12-07
+
+Second blind-evaluation round: raw English Wikipedia HTML, a second real Chinese Obsidian note, an English engineering post in GFM.
+
+- **HTML:** the CSS now goes into its own `<style id="reading-emphasis">` in `<head>` (it used to land in the first `<style>` anywhere, e.g. a template block in the body). Dark-mode switches recognised: GitHub `data-color-mode`, Bootstrap `data-bs-theme`, `data-mode`, `.theme-dark`, Wikipedia `skin-theme-clientpref-night/day`. Link-only blocks (e.g. "External links") are skipped. Existing `<mark>` counts as existing emphasis.
+- **Markdown:** reference-style links `[text][ref]` and their definitions are understood and never cut; a whole code span, math span, wikilink or link can be bolded; numbers that would touch existing bold are skipped (they read as one run); `--kp-style highlight|mark|bold` for Obsidian vs GitHub vs plain renderers; existing `==highlights==` and `<mark>` are shown and counted.
+- **extract:** `HAS-BOLD-CLAIM` flag (the author already bolded the point), visible-character counts that match the audit, default `--min-chars` 40.
+- **audit:** warns about striped sections (key sentence in >80% of a section's paragraphs); clearer metric names.
+- **taste** prints the rules, not just the path.
+- **SKILL.md:** format-neutral workflow that always re-applies to the baseline; list, unit, reference-text and already-bolded-claim rules; every report line and metric explained; non-interactive delivery; all flags documented.
+
 ## 0.2.1 — 2026-12-07
 
 - HTML blocks are found with `html.parser` and HTML's implicit-close rules again (unclosed `<p>`, sibling `<li>`), fixing real-world pages such as Wikipedia where regex scanning desynced.
