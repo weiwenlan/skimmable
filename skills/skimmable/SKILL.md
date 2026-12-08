@@ -1,9 +1,9 @@
 ---
-name: reading-emphasis
+name: skimmable
 description: Add semantic reading emphasis to long-form prose so a reader can skim it — one key sentence per paragraph with a marker-pen wash, key numbers in accent ink, first-mention terms in bold — written into the HTML page or Markdown note itself (Obsidian, GitHub, any renderer), with verbatim-quote anchoring that never changes a word. Use whenever the user says a long page, article, wiki entry or note is a wall of text, hard to skim, needs 重点 / 划重点 / 加粗 / 高亮 / 上颜色 / 增强阅读体验 / 恰到好处的粗体, asks for "smart highlighting" or "semantic highlights", or when finishing a long-form HTML report or feature article (≥10 paragraphs of 180+ characters). Not for UI copy, slides, dashboards, or code.
 ---
 
-# Reading emphasis
+# Skimmable
 
 Long prose reads well but skims badly: without anchors the eye has nowhere to land. AI-highlighter browser extensions solve this when the page is read (see `references/mechanisms.md`); this skill does it once, when the page is written, into the file itself. Nobody needs an API key to read the result, and it looks the same in every browser and in Obsidian.
 
@@ -15,15 +15,15 @@ The test of good emphasis: **someone who reads only the marks, in order, can ret
 
 | role | pick | budget | renders as |
 |---|---|---|---|
-| `kp` | The clause that carries the paragraph's point: its conclusion, judgment or turn. A clause beats a whole sentence. | At most 1 per paragraph, usually under 40% of it. In a list, at most 1 for the whole list unless the items are paragraph-length (120+ visible characters). | Bold plus a marker wash (Markdown: `==highlight==`) |
-| `n` | A figure that carries a claim, as the **shortest phrase that still says something on its own** (about 12 CJK characters or 6 words at most): `只有约 15% 住在市界里`, `cut from 117 to 41 workers`, `降了大约八成` — not a bare `$24,594` or `117 人`. Include the unit. Spelled-out quantities count. Metric names like `p99` are not numbers. If the figure's subject sits in a table or another sentence, leave it unmarked rather than bare. Avoid figures right next to existing bold; they get `SKIPPED`. | 1–2 per paragraph, 3 at most. Skip numbers already inside the `kp`, and lone figures whose meaning lives elsewhere in the sentence. | Bold in accent ink (Markdown: `**bold**`) |
+| `kp` | The clause that carries the paragraph's point: its conclusion, judgment or turn. A clause beats a whole sentence, but it must make sense alone — if it only works with its subject ("it", "the city"), widen it to include the subject or pick a clause that names it. | At most 1 per paragraph, usually under 40% of it (the audit fails at 60%; between the two, shorten unless the whole clause is the point). In a list, at most 1 for the whole list unless the items are paragraph-length (120+ visible characters). | Bold plus a marker wash (Markdown: `==highlight==`) |
+| `n` | A figure that carries a claim, as the **shortest phrase that still says something on its own** (about 12 CJK characters or 6 words at most; in mixed text count each English word as two characters): `只有约 15% 住在市界里`, `cut from 117 to 41 workers`, `降了大约八成` — not a bare `$24,594` or `117 人`. Include the unit. Spelled-out quantities count. Metric names like `p99` are not numbers. If the figure's subject sits in a table or another sentence, leave it unmarked rather than bare. Avoid figures right next to existing bold; they get `SKIPPED`. | 1–2 per paragraph, 3 at most. Skip numbers already inside the `kp`, and lone figures whose meaning lives elsewhere in the sentence. On a page that already has a lot of bold (12%+), mark numbers only with a distinct `--ink`; plain bold numbers just add to the noise. | Bold in accent ink (Markdown: `**bold**`) |
 | `term` | First mention of a name the piece depends on, only if the page hasn't already bolded it. | Sparing | Bold |
 
 Mark the thesis first. It usually sits in the opening paragraph, a summary callout (`> 一句话判断`, `> [!summary]`, TL;DR) or the closing paragraph; it must be on the skim path. Then each section's conclusion, including corrections of a likely misreading ("X did not cause Y; Z did") — skimmers need those most.
 
 Skip a paragraph that has no point of its own: setup, transitions, stage labels, notes about the note, lead-ins to a list or code block, source lists, trivia. A lead-in that is also the section's answer ("汽车业经历了三次迁移加自动化") counts as the conclusion — mark it. For `HAS-BOLD-CLAIM` paragraphs, first read the author's bold: if it already states this paragraph's conclusion, add no `kp`; if it is a label, a name or a side fact, mark the conclusion as usual.
 
-In encyclopedic or reference text, where every paragraph reports a finding, mark about every other paragraph. A key sentence in every paragraph turns the page into stripes, and the audit warns about it.
+In encyclopedic or reference text, where every paragraph reports a finding, and in essays made of many short paragraphs, mark about every other paragraph — section conclusions first, supporting findings only if there is room. A key sentence in every paragraph turns the page into stripes; the audit warns when more than 80% of a section's paragraphs (4 or more) carry one. Pages without headings (many essays) still have sections: infer them from topic shifts and make sure each one's conclusion is on the skim path.
 
 Target for the whole document: **8–15% of prose characters added**; when the page's own bold is already 8% or more, aim for 5–10%. The audit fails above 18% added. The page's own bold is reported separately and never counts against you.
 
@@ -68,7 +68,7 @@ python3 "$E" extract "$B" > "$W/blocks.txt"
 
    The audit prints `added` (your emphasis as a share of the prose), `existing bold` (the page's own), and `unanchored long blocks` (blocks of 180+ visible characters with no emphasis at all — a few are normal). It fails on changed text, more than one key sentence in a block, a key sentence over 60% of its block, or `added` above 18%. When it fails it lists the heaviest blocks; trim those. `--top-always` shows that list even when it passes. It warns about striped sections and pages whose total emphasis is above 30%.
 4. **Look at it.**
-   - **HTML:** screenshot one dense section in light and dark mode, and confirm in the browser that key sentences actually show the wash (computed `background-image` is a gradient). A page without its own dark theme looks the same in both shots; that is expected. If the page has its own theme toggle, also take OS-light with the page switched to dark. Run the project's own HTML QA if it has one. The marker wash is a gradient, so automatic contrast checkers skip it; confirm by eye that it is visible in dark mode and doesn't swamp the text.
+   - **HTML:** run `node "<skill dir>/scripts/render_check.cjs" "$W/after.$EXT"` (needs Playwright). It opens the page in light, dark and — if the page has its own theme switch — OS-light with the page switched to dark, counts key sentences that really show the wash and numbers coloured apart from text, and screenshots the densest stretch. It fails if no wash renders. Add `--base https://site.example/` for saved pages whose CSS uses site-relative paths (Wikipedia and many CMS pages render unstyled otherwise). Look at the screenshots. A page without its own dark theme looks the same in both; that is expected. If the page has its own theme toggle, also take OS-light with the page switched to dark. Run the project's own HTML QA if it has one. The marker wash is a gradient, so automatic contrast checkers skip it; confirm by eye that it is visible in dark mode and doesn't swamp the text.
    - **Markdown:** render the note with any available renderer (`pandoc`, `npx --yes markdown-it`). Check that the number of highlights matches `kp` and that no literal `**` or `==` is left over. Ask the user to glance at it in their own app.
 5. **Deliver.** If you can ask, ask whether to edit in place or keep a copy. If you cannot, deliver the separate file and say where it is. To edit in place, first re-read the target and confirm it still equals the baseline, since someone may have edited it meanwhile. Then copy the output over it.
 
@@ -81,7 +81,7 @@ python3 "$E" extract "$B" > "$W/blocks.txt"
 | `--ink` | Number colour. It must differ from body text, links and existing bold; a heading ink often works. If the page has no such colour, omit it and numbers are just bold. |
 | `--ink-dark` | Dark-mode number colour, derived from `--ink` unless given. |
 
-Dark values follow OS dark mode and also page-level switches: `data-theme`, `.dark`, `data-color-mode` (GitHub), `data-bs-theme` (Bootstrap) and `skin-theme-clientpref-*` (Wikipedia). A page forced to light stays light. Key sentences keep the paragraph's text colour even when the page colours `<strong>`. The CSS goes into its own `<style id="reading-emphasis">` in `<head>`. Colours in the taste file apply only when they name the page's style.
+Dark values follow OS dark mode and also page-level switches: `data-theme`, `.dark`, `data-color-mode` (GitHub), `data-bs-theme` (Bootstrap) and `skin-theme-clientpref-*` (Wikipedia). A page forced to light stays light. Key sentences keep the paragraph's text colour even when the page colours `<strong>`. The CSS goes into its own `<style id="skimmable">` in `<head>`. Colours in the taste file apply only when they name the page's style.
 
 ## Markdown notes
 
@@ -93,7 +93,7 @@ The commands are the same as for HTML. The colour flags don't apply to Markdown.
   - `mark`: `<mark>…</mark>`, for GitHub and most other renderers.
   - `bold`: for anything else.
 
-`extract` skips frontmatter, headings, tag lines, tables, code fences, `$$` blocks, `%%comments%%`, block quotes and callouts, footnote and reference definitions, and blocks that are mostly links. List continuation lines stay with their item.
+`extract` skips frontmatter, headings, tag lines, tables, code fences, `$$` blocks, `%%comments%%`, quotation callouts (`[!quote]`, `[!cite]`), footnote and reference definitions, and blocks that are mostly links. Other block quotes and callouts are offered flagged `QUOTE`. List continuation lines stay with their item.
 
 `apply` never writes inside `[[wikilinks]]`, inline code, `$math$`, link URLs or reference labels, or footnote references. It can bold a whole code span or link, nests nothing inside existing bold, and never lets a highlight cross a line break. A quote that cuts a reference-style link `[text][ref]` is refused.
 
@@ -104,7 +104,7 @@ Markdown has no `reset`, and `apply` does not strip earlier highlights. That is 
 When the user reacts ("this sentence shouldn't be marked", "too much", "numbers are too loud"):
 
 1. Write the reaction as one concrete rule, `KEEP:` or `SKIP:` plus a short example.
-2. Save it in `~/.config/reading-emphasis/taste.md`. If that file doesn't exist, create it from `references/taste.example.md`. Never edit the bundled example.
+2. Save it in `~/.config/skimmable/taste.md`. If that file doesn't exist, create it from `references/taste.example.md`. Never edit the bundled example.
 3. Redo steps 2–5.
 
 Merge rules that say the same thing.

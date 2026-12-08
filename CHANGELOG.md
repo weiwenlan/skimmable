@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.0 — 2026-12-07
+
+- **Renamed to `skimmable`** (was `reading-emphasis`). GitHub redirects the old URL. Install with `npx skills add weiwenlan/skimmable`.
+- Taste file: `$SKIMMABLE_TASTE`, then `~/.config/skimmable/taste.md`; the old `READING_EMPHASIS_TASTE` and `~/.config/reading-emphasis/` still work.
+- CSS block is now `<style id="skimmable">`; `reset` and re-`apply` also remove blocks written by earlier versions.
+- **Blind test on five documents** (English/中文, HTML/Markdown, each emphasised by an agent with and without the skill, judged blind from the marks alone): preferred in 4 of 5 — Wikipedia 8 vs 4, Paul Graham 7.5 vs 7, two Chinese notes 8 vs 6 and 8 vs 7; lost the Route 66 page 7 vs 7.5, where plain bold numbers added to a page that was already 19% bold.
+- New audit warning for that case: numbers without their own colour on a page with 12%+ bold. SKILL.md: mark numbers there only with a distinct `--ink`.
+- `render_check.cjs --base URL` renders saved pages whose CSS uses site-relative paths (Wikipedia); detects `dataset.theme` toggles.
+- On `<br><br>` pages, blocks after the first numbered note are treated as notes/credits; very short paragraphs may use a key sentence up to 85% of their length.
+- SKILL.md: section conclusions win over "every other paragraph"; essays without headings still need each inferred section's conclusion; key sentences must make sense without their subject; `render_check` is part of step 4.
+- README: animated hero (`assets/hero-*.gif`), badges, the five-document table, and a social preview image (`assets/social-preview.png`).
+
 ## 0.4.1 — 2026-12-07
 
 - Bilingual: full Chinese README (`README.zh-CN.md`) with a language switch; an English demo (`examples/port-alder-en/`) beside the Chinese one, with screenshots for both; English examples in `taste.example.md`.

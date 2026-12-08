@@ -67,7 +67,7 @@ class EmphTest(unittest.TestCase):
         once.write_text(first, encoding="utf-8")
         _, second = self.apply(blocks, src=once)
         self.assertEqual(first, second)
-        self.assertEqual(second.count("reading-emphasis:start"), 1)
+        self.assertEqual(second.count("skimmable:start"), 1)
 
     def test_wrong_block_index_relocates_unique_quote(self):
         r, out = self.apply([{"i": 2, "spans": [{"quote": "两头相差一个数量级", "role": "kp"}]}])
@@ -217,7 +217,7 @@ class V03(unittest.TestCase):
         out = self.d / "o.html"
         run("apply", str(page), self.spans([{"i": 0, "spans": [{"quote": "twelve years", "role": "n"}]}]), "--out", str(out), "--ink", "#123456")
         html = out.read_text(encoding="utf-8")
-        self.assertLess(html.index('<style id="reading-emphasis">'), html.index("</head>"))
+        self.assertLess(html.index('<style id="skimmable">'), html.index("</head>"))
         self.assertIn(".tmpl{}</style>", html)
         self.assertIn("skin-theme-clientpref-night", html)
         self.assertIn(":not(.skin-theme-clientpref-day)", html)

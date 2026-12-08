@@ -1,8 +1,8 @@
 # Taste rules
 
 Personal KEEP/SKIP rules that override the defaults in SKILL.md. `emph.py taste` prints which file is active:
-`$READING_EMPHASIS_TASTE`, then `~/.config/reading-emphasis/taste.md`, then this example.
-Copy this file to `~/.config/reading-emphasis/taste.md` and edit it; the agent appends rules there when you correct its picks.
+`$SKIMMABLE_TASTE`, then `~/.config/skimmable/taste.md`, then this example.
+Copy this file to `~/.config/skimmable/taste.md` and edit it; the agent appends rules there when you correct its picks.
 
 ## Selection
 

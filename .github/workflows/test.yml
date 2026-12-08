@@ -14,10 +14,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - run: python skills/reading-emphasis/tests/test_emph.py -v
+      - run: python skills/skimmable/tests/test_emph.py -v
       - name: demo still round-trips
         run: |
-          E=skills/reading-emphasis/scripts/emph.py
+          E=skills/skimmable/scripts/emph.py
           python $E apply examples/port-alder/before.html examples/port-alder/spans.json --out /tmp/after.html --accent '#6E8D7F' --ink '#001643' --ink-dark '#c9d8f0'
           python $E audit /tmp/after.html --baseline examples/port-alder/before.html
           diff -q /tmp/after.html examples/port-alder/after.html
@@ -34,5 +34,5 @@ jobs:
       - run: npm i -g playwright && npx playwright install --with-deps chromium
       - name: key sentences really render the wash
         run: |
-          node skills/reading-emphasis/scripts/render_check.cjs examples/port-alder/after.html --out /tmp/render
-          node skills/reading-emphasis/scripts/render_check.cjs examples/port-alder-en/after.html --out /tmp/render-en
+          node skills/skimmable/scripts/render_check.cjs examples/port-alder/after.html --out /tmp/render
+          node skills/skimmable/scripts/render_check.cjs examples/port-alder-en/after.html --out /tmp/render-en

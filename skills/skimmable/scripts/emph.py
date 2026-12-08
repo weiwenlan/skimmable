@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""reading-emphasis: semantic emphasis for long-form HTML / Markdown.
+"""skimmable: semantic reading emphasis for long-form HTML / Markdown.
 
   emph.py extract PAGE [--min-chars 40] [--show-skipped] [--json]
   emph.py apply   PAGE SPANS.json --out OUT [--accent HEX] [--accent-dark HEX] [--ink HEX] [--ink-dark HEX]
@@ -17,7 +17,7 @@ import argparse, difflib, html as H, json, os, re, sys, unicodedata
 from html.parser import HTMLParser
 from pathlib import Path
 
-VERSION = "0.4.1"
+VERSION = "0.5.0"
 ROLES = ("kp", "n", "term")
 PRIORITY = {"kp": 0, "n": 1, "term": 2}
 # Matched against class/id names on word-part boundaries (so `nav` hits `site-nav`, not `canvas`).
@@ -33,7 +33,8 @@ VOID = {"br", "img", "wbr", "hr", "input", "meta", "link", "source", "col", "are
 QUOTE_FOLD = str.maketrans({"“": '"', "”": '"', "„": '"', "‟": '"', "″": '"', "「": '"', "」": '"',
                             "‘": "'", "’": "'", "‚": "'", "‛": "'", "′": "'", "『": '"', "』": '"'})
 MD_NOISE = set("*_`~[]()#>|=")
-CSS_START, CSS_END = "/* reading-emphasis:start */", "/* reading-emphasis:end */"
+CSS_START, CSS_END = "/* skimmable:start */", "/* skimmable:end */"
+LEGACY_CSS = ("/* reading-emphasis:start */", "/* reading-emphasis:end */")  # ≤0.4 output
 SKILL_DIR = Path(__file__).resolve().parent.parent
 TAG_RE = re.compile(r"<(/?)([a-zA-Z][a-zA-Z0-9-]*)\b([^>]*)>")
 
@@ -227,7 +228,7 @@ def html_blocks(src, skip_re):
     sc.close()
     for a, b in br_pieces(src):
         if not any(x["start"] < b and a < x["end"] for x in sc.out):
-            sc.out.append({"start": a, "end": b, "section": "", "skip": ""})
+            sc.out.append({"start": a, "end": b, "section": "", "skip": "", "origin": "br"})
     out = sorted(sc.out, key=lambda b: b["start"])
     for i, b in enumerate(out):
         b["i"] = i
@@ -522,6 +523,12 @@ def load(path, skip_re):
             b["skip"] = "numbered note"
         if not b["skip"] and re.match(r"^(thanks to|thank you to|acknowledg|致谢|鸣谢|感谢)", b["text"], re.I):
             b["skip"] = "acknowledgements"
+    seen_note = False  # on <br><br> pages, everything after the first numbered note is notes/credits
+    for b in blocks:
+        if b["skip"] == "numbered note":
+            seen_note = True
+        elif seen_note and b.get("origin") == "br" and not b["skip"]:
+            b["skip"] = "after notes"
     return src, md, blocks
 
 
@@ -647,8 +654,9 @@ strong.re-term.re-term {{ color: inherit; font-family: inherit; font-weight: 700
 
 def strip_html_emphasis(src):
     """Remove the CSS block and every wrapper this skill added."""
-    src = re.sub(r'<style id="reading-emphasis">.*?</style>\n?', "", src, flags=re.S)
-    src = re.sub(re.escape(CSS_START) + r".*?" + re.escape(CSS_END) + r"\n?", "", src, flags=re.S)  # ≤0.2 placement
+    src = re.sub(r'<style id="(?:skimmable|reading-emphasis)">.*?</style>\n?', "", src, flags=re.S)
+    for start, end in ((CSS_START, CSS_END), LEGACY_CSS):  # blocks placed inside another <style> by ≤0.2
+        src = re.sub(re.escape(start) + r".*?" + re.escape(end) + r"\n?", "", src, flags=re.S)
     opener = re.compile(r'<(strong|span)\b[^>]*data-re="(?:kp|n|term)"[^>]*>')
     while True:
         m = opener.search(src)
@@ -735,7 +743,7 @@ def cmd_apply(a):
         src = src[:start] + raw + src[end:]
     if not md:
         css = css_block(a.accent, a.accent_dark, a.ink, a.ink_dark)
-        tag = f'<style id="reading-emphasis">\n{css}</style>\n'
+        tag = f'<style id="skimmable">\n{css}</style>\n'
         m = re.search(r"</head\s*>", src, re.I)
         if m:
             src = src[:m.start()] + tag + src[m.start():]
@@ -854,7 +862,7 @@ def cmd_audit(a):
             sec[1] += kp_n > 0
         if kp_n > 1:
             errors.append(f"[{b['i']}] {kp_n} key sentences in one block: {b['text'][:24]}…")
-        if kp_chars > 0.6 * L:
+        if kp_chars > (0.6 if L >= 80 else 0.85) * L:  # very short paragraphs leave no room for a shorter clause
             errors.append(f"[{b['i']}] key sentence is {kp_chars}/{L} chars of its block: {b['text'][:24]}…")
         if n_n > 3:
             warns.append(f"[{b['i']}] {n_n} numbers highlighted in one block (aim for 1–2)")
@@ -870,6 +878,9 @@ def cmd_audit(a):
         warns.append(f"page total {share + base_share:.1%} (existing bold {base_share:.1%} + added {share:.1%}) is loud — prefer numbers-only in already-bold blocks")
     if long_n and bare / long_n > 0.5:
         warns.append(f"{bare}/{long_n} long blocks have no anchor at all")
+    if not md and n_total and base_share >= 0.12 and re.search(r"--re-num:\s*inherit", doc):
+        warns.append(f"page already has {base_share:.0%} bold and numbers carry no colour of their own — they read as more of "
+                     f"the same bold; pass --ink with a distinct colour or drop the numbers")
     for name, (total, with_kp) in sections.items():
         if total >= 4 and with_kp / total > 0.8:
             warns.append(f"section “{name or '(no section)'}” has a key sentence in {with_kp}/{total} paragraphs — "
@@ -936,7 +947,8 @@ def cmd_skim(a):
 
 
 def taste_path():
-    for c in (os.environ.get("READING_EMPHASIS_TASTE"), Path.home() / ".config" / "reading-emphasis" / "taste.md"):
+    for c in (os.environ.get("SKIMMABLE_TASTE"), os.environ.get("READING_EMPHASIS_TASTE"),
+              Path.home() / ".config" / "skimmable" / "taste.md", Path.home() / ".config" / "reading-emphasis" / "taste.md"):
         if c and Path(c).expanduser().is_file():
             return Path(c).expanduser()
     return SKILL_DIR / "references" / "taste.example.md"
@@ -951,7 +963,7 @@ def cmd_taste(a):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--version", action="version", version=f"reading-emphasis {VERSION}")
+    p.add_argument("--version", action="version", version=f"skimmable {VERSION}")
     sub = p.add_subparsers(dest="cmd", required=True)
     e = sub.add_parser("extract"); e.add_argument("page"); e.add_argument("--min-chars", type=int, default=40)
     e.add_argument("--show-skipped", action="store_true"); e.add_argument("--json", action="store_true")

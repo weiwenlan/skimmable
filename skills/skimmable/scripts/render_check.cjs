@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// reading-emphasis render check: does the emphasis actually show up in a browser?
+// skimmable render check: does the emphasis actually show up in a browser?
 //
-//   node render_check.cjs PAGE.html [--out DIR]
+//   node render_check.cjs PAGE.html [--out DIR] [--base URL]
+//   --base injects <base href=URL> so pages whose CSS uses site-relative paths (e.g. Wikipedia) render styled.
 //
 // Needs Playwright (npm i -g playwright && npx playwright install chromium).
 // For light, dark, and (if the page has a theme switch) OS-light + page-dark, it reports
@@ -23,12 +24,19 @@ function loadPlaywright() {
   const args = process.argv.slice(2);
   const page = args[0];
   if (!page) { console.error("usage: node render_check.cjs PAGE.html [--out DIR]"); process.exit(2); }
+  const baseIdx = args.indexOf("--base");
+  const base = baseIdx >= 0 ? args[baseIdx + 1] : null;
   const outIdx = args.indexOf("--out");
   const out = outIdx >= 0 ? args[outIdx + 1] : path.dirname(path.resolve(page));
   fs.mkdirSync(out, { recursive: true });
   const pw = loadPlaywright();
   const browser = await pw.chromium.launch({ args: ["--disable-features=MacAppCodeSignClone"] });
-  const url = "file://" + path.resolve(page);
+  let url = "file://" + path.resolve(page);
+  if (base) {
+    const tmp = path.join(out, ".render_check_base.html");
+    fs.writeFileSync(tmp, fs.readFileSync(page, "utf8").replace(/<head([^>]*)>/i, `<head$1><base href="${base}">`));
+    url = "file://" + tmp;
+  }
   const modes = [["light", null], ["dark", null], ["light", "dark"]];
   let failed = false;
   for (const [os, forced] of modes) {
@@ -37,7 +45,7 @@ function loadPlaywright() {
     await p.waitForTimeout(300);
     if (forced) {
       const hasSwitch = await p.evaluate(() => {
-        const rx = /data-theme|data-color-mode|data-bs-theme|skin-theme-clientpref|classList\.(?:add|toggle)\(\s*['"](?:dark|theme-dark)/;
+        const rx = /data-theme|dataset\.theme|data-color-mode|data-bs-theme|skin-theme-clientpref|classList\.(?:add|toggle)\(\s*['"](?:dark|theme-dark)/;
         const attrs = [document.documentElement, document.body].map((e) => [...e.attributes].map((a) => a.name + "=" + a.value).join(" ")).join(" ");
         return rx.test(attrs) || [...document.scripts].some((s) => rx.test(s.textContent));
       });
@@ -76,5 +84,6 @@ function loadPlaywright() {
     await p.close();
   }
   await browser.close();
+  if (base) fs.rmSync(path.join(out, ".render_check_base.html"), { force: true });
   if (failed) { console.log("FAIL key sentences render without the wash — check CSS specificity or that the CSS block was injected"); process.exit(1); }
 })();

@@ -1,10 +1,10 @@
 {
-  "name": "reading-emphasis",
-  "version": "0.4.1",
+  "name": "skimmable",
+  "version": "0.5.0",
   "description": "Semantic reading emphasis for long-form HTML and Markdown: one key sentence per paragraph, key numbers, first-mention terms — anchored to verbatim quotes so no word ever changes.",
   "author": { "name": "weiwenlan", "url": "https://github.com/weiwenlan" },
-  "homepage": "https://github.com/weiwenlan/reading-emphasis",
-  "repository": "https://github.com/weiwenlan/reading-emphasis",
+  "homepage": "https://github.com/weiwenlan/skimmable",
+  "repository": "https://github.com/weiwenlan/skimmable",
   "license": "MIT",
   "keywords": ["skills", "reading", "highlight", "typography", "html", "markdown", "chinese"]
 }
