@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0 — 2026-12-07
+
+Third round: a fresh-install end-to-end run (paulgraham.com essay) and a blind A/B against an agent with no skill. The no-skill version won on skimmability (8 vs 5): our marks were cleaner but dropped the thesis. This release is about choosing better, not just marking safely.
+
+- **Skim test built in:** `emph.py skim` prints only the marks in reading order (`▶` key sentence, `#` number, `·` term; `--with-existing` adds the page's bold). SKILL.md makes "can you retell the argument from the marks alone?" a required step.
+- **Thesis first:** Markdown block quotes and callouts are now candidates flagged `QUOTE` (in notes they are usually the author's own summary); quotations (`[!quote]`, `[!cite]`) stay skipped. `>` markers and callout headers are hidden from matching.
+- **Better rules:** numbers are marked as the shortest phrase that carries meaning (`只有约 15% 住在市界里`, not `15%`); `HAS-BOLD-CLAIM` now means "read the author's bold first", not "never mark"; labels, notes-about-the-note and trivia are named as things to skip; lower target when the page already has ≥8% bold.
+- **Render bug fixed:** key-sentence CSS no longer requires a `<p>`/`<li>` parent (it silently failed on `<br><br>` pages); selectors use doubled classes to beat page rules.
+- **`scripts/render_check.cjs`:** opens the page in light, dark and OS-light + page-dark, counts key sentences that really show the wash and numbers coloured apart from text, screenshots the densest stretch; fails when no wash renders. CI runs it on the demo.
+- HTML numbers/terms touching existing bold are skipped (they read as one run); acknowledgement lines are skipped; the audit reports terms; extract explains numbering gaps.
+- **Result:** re-running the same blind A/B with 0.4.0 (files renamed and order swapped), the judge preferred the skill version — overall 8 vs 6; skimmability 8 vs 7 (was 5 vs 8), precision 7.5 vs 5, restraint 7 vs 4, fidelity 10 vs 10 — with 8 added bold spans against the baseline's 27.
+
 ## 0.3.1 — 2026-12-07
 
 - Old-school pages with no `<p>` (text separated by `<br><br>`, often inside table cells, e.g. paulgraham.com) now yield paragraphs; they are added only where no `<p>`/`<li>` block exists.

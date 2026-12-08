@@ -33,4 +33,5 @@
 |---|---|---|---|
 | 0 | 中文纪实长文（自带明暗切换） | 只跟系统深色，页面切暗后数字看不见；页面 `strong{color}` 把核心句染色 | 识别页面级主题开关；核心句 `color: inherit` |
 | 1 | 英文解释文、真实 Obsidian 笔记、陌生版式中文页 | Markdown 会写进 wikilink/代码/公式，粗体套粗体；审计把页面原有粗体算进门槛；脚注上标粘在引文里 | Markdown 保护区域与吸附；审计拆分 added/existing；隐藏 `<sup>`、按 role/id 跳过尾注 |
+| 3 | 从 GitHub 全新安装跑 paulgraham.com 随笔；盲测 A/B（不用 skill 的 agent 对比） | `<br><br>` 页面荧光底不渲染（选择器要求 `p`），审计看不见；A/B 输在可扫读性：论点在开头 callout 里被跳过，数字光秃，作者粗体一律不标 kp | `skim` 自检、render_check、callout 作为 QUOTE 候选、数字标成短语、`HAS-BOLD-CLAIM` 改为先判断 |
 | 2 | 维基百科原始 HTML、第二篇中文笔记、英文 GFM 技术文 | 正则扫描在真实网页上错位（全页被判成目录）；CSS 落进正文里的 `<style>`；`==` 在 GitHub 不渲染；引用式链接被切开；百科文本被标成斑马纹 | 回到 `html.parser` + 隐式闭合；CSS 进 `<head>`；`--kp-style`；识别 `[text][ref]`；斑马段落警告 |

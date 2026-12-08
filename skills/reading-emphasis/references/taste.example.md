@@ -6,10 +6,11 @@ Copy this file to `~/.config/reading-emphasis/taste.md` and edit it; the agent a
 
 ## Selection
 
+- KEEP kp: the thesis, wherever it sits (opening paragraph, a summary callout, the last paragraph) — e.g. 「港口城市的优势一开始就是借来的」.
 - KEEP kp: the paragraph's conclusion or judgment — e.g. 「港口留住了贸易，留不住工厂」.
 - KEEP kp: the causal turn that explains a mechanism — e.g. 「运费一降，工厂就不必再挨着矿山」.
 - KEEP kp: an honest limit of the evidence when that is the paragraph's point — e.g. 「搬迁户数至今没有任何统计」.
-- KEEP n: numbers that are compared or that carry the claim (ratios, gaps, before/after); one or two per paragraph is typical.
+- KEEP n: the shortest phrase that makes a figure mean something — e.g. 「只有约 15% 住在市界里」, not a bare 「15%」.
 - SKIP: scene-setting, background, transitions, source attributions.
 - SKIP: hero, lede, captions, image credits, route or walking directions, closing source notes.
 

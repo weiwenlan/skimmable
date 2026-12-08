@@ -31,8 +31,9 @@ Ask in plain words: *"This page is a wall of text, add tasteful emphasis"*, *"�
 flowchart LR
   A[extract<br>numbered paragraphs + section titles] --> B[agent picks verbatim quotes<br>kp / n / term per paragraph]
   B --> C[apply<br>signature-match anchoring<br>unmatched quotes rejected]
-  C --> D[audit<br>text unchanged, ≤1 kp per paragraph,<br>8–15% emphasis]
-  D --> E[screenshot light + dark]
+  C --> D[skim test<br>read only the marks:<br>can you retell the argument?]
+  D --> E[audit<br>text unchanged, ≤1 kp per paragraph,<br>8–15% added]
+  E --> F[render check<br>wash visible in light / dark / page-dark]
 ```
 
 | role | picks | budget | looks like |
@@ -48,6 +49,8 @@ E=skills/reading-emphasis/scripts/emph.py
 python3 $E extract page.html                 # numbered candidate blocks; existing bold shown as **…**
 python3 $E apply page.html spans.json --out out.html --accent '#6E8D7F' --ink '#001643'
 python3 $E audit out.html --baseline page.html   # added vs existing emphasis, text-unchanged check
+python3 $E skim out.html                     # only the marks, in order — the self-check
+node skills/reading-emphasis/scripts/render_check.cjs out.html   # wash actually renders? (needs Playwright)
 python3 $E reset out.html --out clean.html   # remove everything it added (HTML)
 python3 $E taste                             # which taste-rules file is active
 ```
@@ -66,7 +69,8 @@ The mechanisms were studied from four shipping highlighters — AI Highlighter (
 - **Priority on overlap:** `kp` > `n` > `term`.
 - **Structure-aware extraction.** Footnote markers and link URLs are invisible to matching; endnotes, block quotes, callouts, captions, tables and asides are skipped by element, class, id and ARIA role; numbers must match on word boundaries (`46` never lands inside `1946`).
 - **The audit separates the page's own bold from what was added**, gates only the added share, lists the heaviest blocks when it fails, and warns when a section is striped (a key sentence in nearly every paragraph).
-- **Works on real pages.** Tested blind on a raw Wikipedia article, an unfamiliar Chinese long-form page, real Obsidian research notes and an English engineering post; see `CHANGELOG.md` for what each round fixed.
+- **Judged on outcome, not just safety.** A blind A/B judge reads only the marks and tries to retell the argument. That test is built in as `emph.py skim`, and it is why the rules put the thesis (often in a summary callout) and each section's conclusion first, and widen bare numbers into the phrase that gives them meaning.
+- **Works on real pages.** Tested blind on a raw Wikipedia article, a table-layout essay with no `<p>` tags, an unfamiliar Chinese long-form page, real Obsidian research notes and an English engineering post; see `CHANGELOG.md` for what each round fixed.
 - **Theme-aware colours** follow both the OS (`prefers-color-scheme`) and the page's own toggle (`data-theme="dark"`, `.dark`). Key sentences keep the paragraph's text colour even when the page colours `<strong>`.
 - **Idempotent.** Running `apply` again first removes its own previous wrappers and CSS, so you can iterate.
 

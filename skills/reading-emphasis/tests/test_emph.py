@@ -124,7 +124,10 @@ class MarkdownSafety(unittest.TestCase):
 
     def test_only_prose_paragraph_is_a_candidate(self):
         blocks = json.loads(run("extract", str(self.md), "--json", "--min-chars", "1").stdout)
-        self.assertEqual(len(blocks), 1)
+        self.assertEqual(len(blocks), 2)
+        self.assertTrue(blocks[1]["quote"])  # the author's own callout is a candidate, flagged
+        self.assertNotIn("[!note]", blocks[1]["text"])
+        self.assertNotIn(">", blocks[1]["text"])
         self.assertNotIn("port_v2`", blocks[0]["text"].replace("`port_v2`", ""))
         self.assertIn("**一吨矿石的运价约 3 美元**", blocks[0]["text"])
 
@@ -261,6 +264,20 @@ class V03(unittest.TestCase):
         r = run("apply", str(page), self.spans([{"i": 1, "spans": [{"quote": "the habit compounds over decades", "role": "kp"}]}]), "--out", str(out))
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertEqual(run("audit", str(out), "--baseline", str(page)).returncode, 0)
+
+    def test_skim_shows_only_the_marks_in_order(self):
+        md = self.d / "n.md"
+        md.write_text("> [!summary] 一句话\n> 局部复兴不等于整座城恢复，财富还在都会区里。\n\n城市人口从 185 万降到约 65 万，税基随之流失到郊区，**这是关键**。\n", encoding="utf-8")
+        out = self.d / "o.md"
+        r = run("apply", str(md), self.spans([{"i": 0, "spans": [{"quote": "局部复兴不等于整座城恢复", "role": "kp"}]},
+                                              {"i": 1, "spans": [{"quote": "从 185 万降到约 65 万", "role": "n"}]}]), "--out", str(out))
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("> ==局部复兴不等于整座城恢复==", out.read_text(encoding="utf-8"))
+        sk = run("skim", str(out), "--baseline", str(md)).stdout
+        self.assertIn("▶ 局部复兴不等于整座城恢复", sk)
+        self.assertIn("# 从 185 万降到约 65 万", sk)
+        self.assertIn("(existing) 这是关键", sk)
+        self.assertNotIn("这是关键", run("skim", str(out), "--baseline", str(md), "--added-only").stdout)
 
     def test_taste_prints_the_rules(self):
         r = run("taste")

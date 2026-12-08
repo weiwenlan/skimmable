@@ -5,6 +5,7 @@
   emph.py apply   PAGE SPANS.json --out OUT [--accent HEX] [--accent-dark HEX] [--ink HEX] [--ink-dark HEX]
   emph.py audit   PAGE [--baseline BEFORE] [--top 5]
   emph.py reset   PAGE --out OUT
+  emph.py skim    PAGE [--baseline BEFORE] [--added-only]   # only the marks, in order
   emph.py taste                       # print the taste-rules file to read first
 
 SPANS.json: {"blocks": [{"i": 3, "spans": [{"quote": "...", "role": "kp|n|term"}]}]}
@@ -16,7 +17,7 @@ import argparse, difflib, html as H, json, os, re, sys, unicodedata
 from html.parser import HTMLParser
 from pathlib import Path
 
-VERSION = "0.3.1"
+VERSION = "0.4.0"
 ROLES = ("kp", "n", "term")
 PRIORITY = {"kp": 0, "n": 1, "term": 2}
 # Matched against class/id names on word-part boundaries (so `nav` hits `site-nav`, not `canvas`).
@@ -313,6 +314,9 @@ def md_regions(raw):
 def md_chars(raw):
     regs = md_regions(raw)
     hidden = [False] * len(raw)
+    for m in re.finditer(r"(?m)^[ \t]*(?:>[ \t]?)+(?:\[![\w-]+\][+-]?[ \t]*)?", raw):
+        for k in range(m.start(), m.end()):
+            hidden[k] = True
     bold = [False] * len(raw)
     mark = [False] * len(raw)
     syntax = [False] * len(raw)
@@ -392,7 +396,10 @@ def md_blocks(src):
             j = i
             while j < len(lines) and lines[j].strip().startswith(">"):
                 j += 1
-            add(i, j, "blockquote/callout")
+            callout = re.match(r">\s*\[!([\w-]+)\]", s)
+            kind = callout.group(1).lower() if callout else ""
+            add(i, j, "quotation" if kind in ("quote", "cite") else "")
+            out[-1]["quote"] = True
             i = j
             continue
         if re.match(r"^\[[^\]^][^\]]*\]:\s*\S", s):  # reference-link definition
@@ -513,6 +520,8 @@ def load(path, skip_re):
             b["skip"] = "mostly links"
         if not b["skip"] and re.match(r"^\[\d{1,3}\]\s", b["text"]):
             b["skip"] = "numbered note"
+        if not b["skip"] and re.match(r"^(thanks to|thank you to|acknowledg|致谢|鸣谢|感谢)", b["text"], re.I):
+            b["skip"] = "acknowledgements"
     return src, md, blocks
 
 
@@ -521,7 +530,7 @@ def cmd_extract(a):
     shown = [b for b in blocks if b["len"] >= a.min_chars and (a.show_skipped or not b["skip"])]
     if a.json:
         print(json.dumps([{"i": b["i"], "section": b["section"], "text": b["display"], "chars": b["len"],
-                           "bold_share": round(b["bold_share"], 2), "bold_claim": b["bold_claim"],
+                           "bold_share": round(b["bold_share"], 2), "bold_claim": b["bold_claim"], "quote": bool(b.get("quote")),
                            **({"skipped": b["skip"]} if b["skip"] else {})} for b in shown], ensure_ascii=False, indent=1))
     else:
         last = None
@@ -529,12 +538,14 @@ def cmd_extract(a):
             if b["section"] != last:
                 print(f"\n## {b['section'] or '(no section)'}")
                 last = b["section"]
-            flags = (" ALREADY-BOLD" if b["bold_share"] >= 0.5 else " HAS-BOLD-CLAIM" if b["bold_claim"] else "") + \
+            flags = (" QUOTE" if b.get("quote") else "") + \
+                (" ALREADY-BOLD" if b["bold_share"] >= 0.5 else " HAS-BOLD-CLAIM" if b["bold_claim"] else "") + \
                 (f" SKIPPED({b['skip']})" if b["skip"] else "")
             print(f"[{b['i']}] ({b['len']}){flags} {b['display']}")
     hidden = sum(1 for b in blocks if b["skip"])
     print(f"\n{len(shown)} blocks shown (>= {a.min_chars} visible chars); {hidden} skipped by structure "
-          f"(--show-skipped lists them); existing bold shown as **…**, existing highlights as ==…==", file=sys.stderr)
+          f"(--show-skipped lists them); gaps in [i] are hidden short or skipped blocks; "
+          f"existing bold shown as **…**, existing highlights as ==…==", file=sys.stderr)
     return 0
 
 
@@ -563,6 +574,24 @@ def find(chars, quote, role):
                 start = p + 1
                 continue
         return first, last
+
+
+def touches_bold(chars, first, last):
+    """True when only spaces/punctuation separate the span from existing bold (they would read as one run)."""
+    for step, k in ((-1, first - 1), (1, last + 1)):
+        gap = 0
+        while 0 <= k < len(chars) and gap <= 3:
+            c = chars[k]
+            if c.hidden:
+                k += step
+                continue
+            if c.bold and c.role is None:
+                return True
+            if c.ch.isalnum():
+                break
+            gap += 1
+            k += step
+    return False
 
 
 def wrap(md, role, kp_style="highlight"):
@@ -609,9 +638,9 @@ def css_block(accent, accent_dark, ink, ink_dark):
 :root {{ {light} }}
 @media (prefers-color-scheme: dark) {{ {LIGHT_SEL} {{ {dark} }} }}
 {DARK_SEL} {{ {dark} }}
-p strong.re-kp, li strong.re-kp {{ color: inherit; font-family: inherit; font-weight: 700; background: linear-gradient(transparent 58%, var(--re-wash) 58%); -webkit-box-decoration-break: clone; box-decoration-break: clone; }}
-.re-n {{ font-weight: 700; color: var(--re-num); font-variant-numeric: lining-nums tabular-nums; }}
-p strong.re-term, li strong.re-term {{ color: inherit; font-family: inherit; font-weight: 700; }}
+strong.re-kp.re-kp {{ color: inherit; font-family: inherit; font-weight: 700; background: linear-gradient(transparent 58%, var(--re-wash) 58%); -webkit-box-decoration-break: clone; box-decoration-break: clone; }}
+span.re-n.re-n {{ font-weight: 700; color: var(--re-num); font-variant-numeric: lining-nums tabular-nums; }}
+strong.re-term.re-term {{ color: inherit; font-family: inherit; font-weight: 700; }}
 {CSS_END}
 """
 
@@ -691,6 +720,9 @@ def cmd_apply(a):
                 ra, rb = absorb_tags(raw, ra, rb)
                 if not balanced(raw[ra:rb]):
                     problems.append(f"[{i}] {s['role']} cuts a tag: {s['quote'][:40]}")
+                    continue
+                if s["role"] in ("n", "term") and not chars[first].bold and touches_bold(chars, first, last):
+                    notes.append(f"SKIPPED [{i}] {s['role']} touches existing bold: {s['quote'][:40]}")
                     continue
             taken.append((first, last))
             wraps.append((ra, rb, s["role"]))
@@ -781,7 +813,7 @@ def cmd_audit(a):
         base_list = [b for b in base_blocks if not b["skip"]]
         if len(base_list) == len(blocks):
             base_by_start = {id(b): bb for b, bb in zip(blocks, base_list)}
-    prose = existing = added = kp_total = n_total = long_n = bare = 0
+    prose = existing = added = kp_total = n_total = term_total = long_n = bare = 0
     rows, sections = [], {}
     for b in blocks:
         vis = [c for c in b["chars"] if not c.hidden and not c.syntax and not c.ch.isspace()]
@@ -809,6 +841,7 @@ def cmd_audit(a):
             ad = sum(1 for c in vis if c.role)
             kp_chars = sum(1 for c in vis if c.role == "kp")
             kp_n, n_n = runs(vis, "kp"), runs(vis, "n")
+            term_total += runs(vis, "term")
         prose += L
         existing += min(ex, L)
         added += min(ad, L)
@@ -851,9 +884,55 @@ def cmd_audit(a):
         for s, i, t, ad, L in top:
             print(f"  [{i}] {s:.0%} ({ad}/{L}) {t}…")
     md_note = "" if not md or a.baseline else " (Markdown without --baseline: highlights only)"
-    print(f"emphasis: {kp_total} kp, {n_total} numbers, added {share:.1%}, existing bold {base_share:.1%}, "
+    print(f"emphasis: {kp_total} kp, {n_total} numbers{f', {term_total} terms' if term_total else ''}, added {share:.1%}, existing bold {base_share:.1%}, "
           f"unanchored long blocks {bare}/{long_n}{md_note} → {'PASS' if not errors else 'FAIL'}")
     return 0 if not errors else 1
+
+
+def mark_runs(chars):
+    """Consecutive runs of emphasised visible text: (kind, text) with kind kp / n / term / bold."""
+    out, cur, buf = [], None, []
+    for c in chars:
+        if c.hidden or c.syntax:
+            continue
+        kind = c.role if c.role else ("bold" if c.bold else None)
+        if kind != cur:
+            if cur and "".join(buf).strip():
+                out.append((cur, re.sub(r"\s+", " ", "".join(buf)).strip()))
+            cur, buf = kind, []
+        if kind:
+            buf.append(c.ch)
+    if cur and "".join(buf).strip():
+        out.append((cur, re.sub(r"\s+", " ", "".join(buf)).strip()))
+    return out
+
+
+def cmd_skim(a):
+    """Print only what a skimmer sees, in reading order — the self-check before delivering."""
+    _, md, blocks = load(a.page, a.skip_class)
+    base = None
+    if a.baseline:
+        _, _, bb = load(a.baseline, a.skip_class)
+        base = {b["i"]: b for b in bb} if len(bb) == len(blocks) else None
+    last = None
+    label = {"kp": "▶", "n": "#", "term": "·", "bold": "(existing)"}
+    for b in blocks:
+        runs = mark_runs(b["chars"])
+        if md:  # Markdown has no role markers for bold: added bold = bold runs not in the baseline block
+            prev = [t for _, t in mark_runs(base[b["i"]]["chars"])] if base and b["i"] in base else []
+            runs = [(("n" if k == "bold" else k) if t not in prev else ("bold" if k == "bold" else k), t) for k, t in runs]
+            if base and b["i"] in base:
+                prev_kp = [t for k, t in mark_runs(base[b["i"]]["chars"]) if k == "kp"]
+                runs = [(k if not (k == "kp" and t in prev_kp) else "bold", t) for k, t in runs]
+        if a.added_only:
+            runs = [(k, t) for k, t in runs if k != "bold"]
+        if not runs:
+            continue
+        if b["section"] != last:
+            print(f"\n## {b['section'] or '(no section)'}")
+            last = b["section"]
+        print(f"[{b['i']}] " + "  ".join(f"{label[k]} {t}" for k, t in runs))
+    return 0
 
 
 def taste_path():
@@ -888,10 +967,13 @@ def main():
     au = sub.add_parser("audit"); au.add_argument("page"); au.add_argument("--baseline")
     au.add_argument("--top", type=int, default=5); au.add_argument("--top-always", action="store_true")
     sub.add_parser("taste")
-    for sp in (e, ap, au):
+    sk = sub.add_parser("skim", help="print only the marks, in order — read it as a skimmer would")
+    sk.add_argument("page"); sk.add_argument("--baseline", help="Markdown: tell added bold from existing")
+    sk.add_argument("--added-only", action="store_true", help="hide the page's own bold (shown by default as (existing))")
+    for sp in (e, ap, au, sk):
         sp.add_argument("--skip-class", default=DEFAULT_SKIP, help="regex on block/ancestor class or id to skip")
     a = p.parse_args()
-    return {"extract": cmd_extract, "apply": cmd_apply, "reset": cmd_reset, "audit": cmd_audit, "taste": cmd_taste}[a.cmd](a)
+    return {"extract": cmd_extract, "apply": cmd_apply, "reset": cmd_reset, "audit": cmd_audit, "taste": cmd_taste, "skim": cmd_skim}[a.cmd](a)
 
 
 if __name__ == "__main__":
