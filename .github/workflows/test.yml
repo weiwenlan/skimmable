@@ -21,6 +21,9 @@ jobs:
           python $E apply examples/port-alder/before.html examples/port-alder/spans.json --out /tmp/after.html --accent '#6E8D7F' --ink '#001643' --ink-dark '#c9d8f0'
           python $E audit /tmp/after.html --baseline examples/port-alder/before.html
           diff -q /tmp/after.html examples/port-alder/after.html
+          python $E apply examples/port-alder-en/before.html examples/port-alder-en/spans.json --out /tmp/after-en.html --accent '#6E8D7F' --ink '#001643' --ink-dark '#c9d8f0'
+          python $E audit /tmp/after-en.html --baseline examples/port-alder-en/before.html
+          diff -q /tmp/after-en.html examples/port-alder-en/after.html
   render:
     runs-on: ubuntu-latest
     steps:
@@ -30,4 +33,6 @@ jobs:
           node-version: 22
       - run: npm i -g playwright && npx playwright install --with-deps chromium
       - name: key sentences really render the wash
-        run: node skills/reading-emphasis/scripts/render_check.cjs examples/port-alder/after.html --out /tmp/render
+        run: |
+          node skills/reading-emphasis/scripts/render_check.cjs examples/port-alder/after.html --out /tmp/render
+          node skills/reading-emphasis/scripts/render_check.cjs examples/port-alder-en/after.html --out /tmp/render-en

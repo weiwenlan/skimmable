@@ -1,0 +1,79 @@
+{
+ "blocks": [
+  {
+   "i": 1,
+   "spans": [
+    {
+     "quote": "the cheapest way to make anything",
+     "role": "kp"
+    },
+    {
+     "quote": "70% of the town's manufacturing jobs",
+     "role": "n"
+    }
+   ]
+  },
+  {
+   "i": 2,
+   "spans": [
+    {
+     "quote": "transport costs shielding it from competitors",
+     "role": "kp"
+    }
+   ]
+  },
+  {
+   "i": 3,
+   "spans": [
+    {
+     "quote": "Once freight was cheap, factories no longer needed the port",
+     "role": "kp"
+    }
+   ]
+  },
+  {
+   "i": 4,
+   "spans": [
+    {
+     "quote": "The trade stayed and the jobs did not",
+     "role": "kp"
+    },
+    {
+     "quote": "3.4 times that of 1950",
+     "role": "n"
+    }
+   ]
+  },
+  {
+   "i": 5,
+   "spans": [
+    {
+     "quote": "lived farthest from the new jobs",
+     "role": "kp"
+    },
+    {
+     "quote": "lost 46% of their population",
+     "role": "n"
+    }
+   ]
+  },
+  {
+   "i": 6,
+   "spans": [
+    {
+     "quote": "nobody has ever counted how many households left",
+     "role": "kp"
+    }
+   ]
+  },
+  {
+   "i": 7,
+   "spans": [
+    {
+     "quote": "a port town's advantage was borrowed from the start",
+     "role": "kp"
+    }
+   ]
+  }
+ ]
+}

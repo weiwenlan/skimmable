@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1 — 2026-12-07
+
+- Bilingual: full Chinese README (`README.zh-CN.md`) with a language switch; an English demo (`examples/port-alder-en/`) beside the Chinese one, with screenshots for both; English examples in `taste.example.md`.
+- CI round-trips and render-checks both demos.
+
 ## 0.4.0 — 2026-12-07
 
 Third round: a fresh-install end-to-end run (paulgraham.com essay) and a blind A/B against an agent with no skill. The no-skill version won on skimmability (8 vs 5): our marks were cleaner but dropped the thesis. This release is about choosing better, not just marking safely.

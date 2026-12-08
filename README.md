@@ -1,14 +1,19 @@
 # reading-emphasis
 
+**English** · [简体中文](README.zh-CN.md)
+
 An [Agent Skill](https://agentskills.io) that makes long-form prose skimmable. Your agent picks **one key sentence per paragraph**, the **numbers that carry the argument**, and **first-mention terms**, then a script writes them into the HTML page or Markdown note as a marker-pen highlight, accent-coloured figures and bold. The script anchors each pick to a verbatim quote, so **no word of the text ever changes**.
 
 Built for dense documentary writing, Chinese and English alike, where browser "AI highlighter" extensions either don't run (Bionic Reading ignores CJK) or only highlight at read time with your API key.
 
-| Before | After | After (dark) |
-|---|---|---|
-| ![before](assets/before-light.png) | ![after](assets/after-light.png) | ![after, dark mode](assets/after-dark.png) |
+| | Before | After | After (dark) |
+|---|---|---|---|
+| **English** | ![before](assets/en-before-light.png) | ![after](assets/en-after-light.png) | ![after, dark mode](assets/en-after-dark.png) |
+| **中文** | ![改前](assets/before-light.png) | ![改后](assets/after-light.png) | ![改后（深色）](assets/after-dark.png) |
 
-*Demo text is fictional: [`examples/port-alder/`](examples/port-alder/) has `before.html`, `spans.json` and `after.html`.*
+*Both demo texts are fictional and say the same thing: [`examples/port-alder-en/`](examples/port-alder-en/) and [`examples/port-alder/`](examples/port-alder/) each hold `before.html`, `spans.json` and `after.html`.*
+
+In a blind A/B test on a dense Chinese research note, a judge who read only the marks preferred this skill's output over an unaided agent's, **8 vs 6 overall**, with less than a third as much added bold (see [CHANGELOG](CHANGELOG.md)).
 
 ## Install
 
@@ -73,10 +78,6 @@ The mechanisms were studied from four shipping highlighters — AI Highlighter (
 - **Works on real pages.** Tested blind on a raw Wikipedia article, a table-layout essay with no `<p>` tags, an unfamiliar Chinese long-form page, real Obsidian research notes and an English engineering post; see `CHANGELOG.md` for what each round fixed.
 - **Theme-aware colours** follow both the OS (`prefers-color-scheme`) and the page's own toggle (`data-theme="dark"`, `.dark`). Key sentences keep the paragraph's text colour even when the page colours `<strong>`.
 - **Idempotent.** Running `apply` again first removes its own previous wrappers and CSS, so you can iterate.
-
-## 中文说明
-
-给长篇纪实写作用的“划重点” skill。agent 读完全文，每段挑一句撑起论点的话，加上关键数字和首次出现的术语，用荧光笔底色、主题色数字和粗体写进 HTML 或 Obsidian 笔记。每处都按原文引用锚定，找不到的直接丢弃，不改任何一个字；审计脚本会核对改前改后纯文本完全一致，并检查强调占比（8–15%）。机制参考了 Chrome、Firefox 和 Obsidian 上四个 AI 高亮工具的源码，区别是在写作时一次标好，不在阅读时调 API。
 
 ## Tests
 

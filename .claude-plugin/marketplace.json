@@ -6,7 +6,7 @@
       "name": "reading-emphasis",
       "source": "./",
       "description": "Semantic reading emphasis for long-form HTML and Markdown (key sentences, key numbers, terms).",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "category": "writing"
     }
   ]
