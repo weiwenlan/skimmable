@@ -1,150 +1,163 @@
 #!/usr/bin/env python3
 """reading-emphasis: semantic emphasis for long-form HTML / Markdown.
 
-  emph.py extract PAGE [--min-chars 80] [--skip-class REGEX] [--json]
-  emph.py apply   PAGE SPANS.json --out OUT [--accent HEX] [--ink HEX] [--allow-unmatched]
+  emph.py extract PAGE [--min-chars 60] [--show-skipped] [--json]
+  emph.py apply   PAGE SPANS.json --out OUT [--accent HEX] [--accent-dark HEX] [--ink HEX] [--ink-dark HEX]
+  emph.py audit   PAGE [--baseline BEFORE] [--top 5]
   emph.py reset   PAGE --out OUT
-  emph.py audit   PAGE [--baseline BEFORE]
   emph.py taste                       # print the taste-rules file to read first
 
 SPANS.json: {"blocks": [{"i": 3, "spans": [{"quote": "...", "role": "kp|n|term"}]}]}
-Quotes are copied verbatim from the block; matching ignores whitespace, case,
-quote style and Markdown syntax, crosses inline tags, and never edits text.
+Quotes are copied from the block text that `extract` prints. Matching ignores
+whitespace, case, quote style, Markdown syntax, footnote markers and link URLs;
+it may cross inline tags but never cuts one in half, and it never edits text.
 """
-import argparse, html as H, json, os, re, sys, unicodedata
-from html.parser import HTMLParser
+import argparse, difflib, html as H, json, os, re, sys, unicodedata
 from pathlib import Path
 
+VERSION = "0.2.0"
 ROLES = ("kp", "n", "term")
 PRIORITY = {"kp": 0, "n": 1, "term": 2}
-DEFAULT_SKIP = r"hero|credit|caption|source|footnote|meta|kicker|lede|toc|nav|byline|breadcrumb|legend|route|itinerary|verdict|boundary|related|refs?\b|references"
-SKIP_ANCESTORS = {"table", "figcaption", "nav", "footer", "script", "style", "template", "code", "pre", "svg"}
+DEFAULT_SKIP = (r"hero|credit|caption|source|foot-?notes?|end-?notes?|bibliograph|colophon|meta|kicker|lede|"
+                r"toc|nav|byline|breadcrumb|legend|route|itinerary|verdict|boundary|related|refs?\b|references")
+SKIP_ROLES = {"doc-endnotes", "doc-footnote", "doc-bibliography", "doc-pullquote", "navigation", "contentinfo", "note"}
+SKIP_ANCESTORS = {"table", "figure", "figcaption", "nav", "footer", "aside", "blockquote", "script", "style",
+                  "template", "code", "pre", "svg", "header"}
+VOID = {"br", "img", "wbr", "hr", "input", "meta", "link", "source", "col", "area", "embed"}
 QUOTE_FOLD = str.maketrans({"“": '"', "”": '"', "„": '"', "‟": '"', "″": '"', "「": '"', "」": '"',
                             "‘": "'", "’": "'", "‚": "'", "‛": "'", "′": "'", "『": '"', "』": '"'})
 MD_NOISE = set("*_`~[]()#>|=")
 CSS_START, CSS_END = "/* reading-emphasis:start */", "/* reading-emphasis:end */"
 SKILL_DIR = Path(__file__).resolve().parent.parent
+TAG_RE = re.compile(r"<(/?)([a-zA-Z][a-zA-Z0-9-]*)\b([^>]*)>")
 
-
-# ---------- shared ----------
 
 def fold(ch):
     return unicodedata.normalize("NFKC", ch.translate(QUOTE_FOLD)).lower()
-
-
-def sig(text, noise=frozenset()):
-    """Significant-character stream of plain text: [(char, index_in_text)]."""
-    out = []
-    for i, ch in enumerate(text):
-        if ch.isspace() or ch in noise:
-            continue
-        for f in fold(ch):
-            out.append((f, i))
-    return out
 
 
 def is_md(path):
     return Path(path).suffix.lower() in {".md", ".markdown"}
 
 
-# ---------- HTML blocks ----------
+class C:
+    """One visible-or-hidden character of a block with its raw offsets and context."""
+    __slots__ = ("ch", "a", "b", "hidden", "bold", "role", "syntax")
 
-class Blocks(HTMLParser):
-    def __init__(self, src, skip_re):
-        super().__init__(convert_charrefs=False)
-        self.src, self.skip = src, re.compile(skip_re, re.I) if skip_re else None
-        self.lines = [0]
-        for m in re.finditer("\n", src):
-            self.lines.append(m.end())
-        self.stack, self.blocks, self.heading, self.in_h = [], [], "", None
-
-    def off(self):
-        line, col = self.getpos()
-        return self.lines[line - 1] + col
-
-    def handle_starttag(self, tag, attrs):
-        start = self.off()
-        text = self.get_starttag_text() or ""
-        cls = dict(attrs).get("class") or ""
-        self.stack.append((tag, cls, start + len(text)))
-        if tag in ("h2", "h3"):
-            self.in_h, self.heading = tag, ""
-
-    def handle_startendtag(self, tag, attrs):
-        pass
-
-    def handle_data(self, data):
-        if self.in_h:
-            self.heading += data
-
-    def handle_endtag(self, tag):
-        end = self.off()
-        if tag == self.in_h:
-            self.in_h, self.heading = None, re.sub(r"\s+", " ", H.unescape(self.heading)).strip()
-        idx = next((k for k in range(len(self.stack) - 1, -1, -1) if self.stack[k][0] == tag), None)
-        if idx is None:
-            return
-        _, cls, inner_start = self.stack[idx]
-        ancestors = self.stack[:idx]
-        del self.stack[idx:]
-        if tag not in ("p", "li", "blockquote"):
-            return
-        inner = self.src[inner_start:end]
-        if tag != "p" and re.search(r"<p\b", inner):
-            return
-        if any(t in SKIP_ANCESTORS for t, _, _ in ancestors) or any(t in ("p", "li") for t, _, _ in ancestors):
-            return
-        skipped = bool(self.skip and any(self.skip.search(c) for c in [cls] + [c for _, c, _ in ancestors]))
-        self.blocks.append({"start": inner_start, "end": end, "section": self.heading, "cls": cls, "skipped": skipped})
+    def __init__(self, ch, a, b, hidden=False, bold=False, role=None, syntax=False):
+        self.ch, self.a, self.b, self.hidden, self.bold, self.role, self.syntax = ch, a, b, hidden, bold, role, syntax
 
 
-def html_body_range(src):
-    m = re.search(r"<body\b[^>]*>", src, re.I)
-    return m.end() if m else 0
+# ---------- HTML ----------
+
+def attr(attrs, name):
+    m = re.search(rf'\b{name}\s*=\s*"([^"]*)"', attrs) or re.search(rf"\b{name}\s*=\s*'([^']*)'", attrs)
+    return m.group(1) if m else ""
 
 
-def html_blocks(src, skip_re):
-    p = Blocks(src, skip_re)
-    p.feed(src)
-    out = []
-    for i, b in enumerate(sorted(p.blocks, key=lambda b: b["start"])):
-        inner = src[b["start"]:b["end"]]
-        text = re.sub(r"\s+", " ", H.unescape(re.sub(r"<[^>]+>", "", inner))).strip()
-        out.append({**b, "i": i, "text": text})
-    return out
-
-
-def html_textmap(raw):
-    """Plain-text chars of an inner-HTML fragment with raw offsets."""
-    chars, i = [], 0
+def html_chars(raw):
+    out, stack, i = [], [], 0
     while i < len(raw):
+        if raw.startswith("<!--", i):
+            j = raw.find("-->", i)
+            i = len(raw) if j < 0 else j + 3
+            continue
         if raw[i] == "<":
-            j = raw.find(">", i)
-            i = len(raw) if j < 0 else j + 1
+            m = TAG_RE.match(raw, i)
+            if not m:
+                out.append(C("<", i, i + 1, hidden=any(t == "sup" for t, _ in stack)))
+                i += 1
+                continue
+            closing, tag, attrs = m.group(1), m.group(2).lower(), m.group(3)
+            if closing:
+                for k in range(len(stack) - 1, -1, -1):
+                    if stack[k][0] == tag:
+                        del stack[k:]
+                        break
+            elif tag not in VOID and not attrs.rstrip().endswith("/"):
+                stack.append((tag, attr(attrs, "data-re") or None))
+            i = m.end()
             continue
         if raw[i] == "&":
             j = raw.find(";", i)
             if 0 < j - i < 12:
-                for ch in H.unescape(raw[i:j + 1]):
-                    chars.append((ch, i, j + 1))
+                text, a, b = H.unescape(raw[i:j + 1]), i, j + 1
                 i = j + 1
+            else:
+                text, a, b = "&", i, i + 1
+                i += 1
+        else:
+            text, a, b = raw[i], i, i + 1
+            i += 1
+        hidden = any(t in ("sup", "script", "style") for t, _ in stack)
+        bold = any(t in ("strong", "b") and r is None for t, r in stack)
+        role = next((r for _, r in reversed(stack) if r), None)
+        for ch in text:
+            out.append(C(ch, a, b, hidden=hidden, bold=bold, role=role))
+    return out
+
+
+def html_blocks(src, skip_re):
+    """All <p>/<li> blocks (stable numbering), each flagged skipped or not."""
+    skip = re.compile(skip_re, re.I) if skip_re else None
+    out, stack, heading, in_h = [], [], "", None
+    scan = re.sub(r"(<(script|style|template|textarea)\b[^>]*>)(.*?)(</\2\s*>)",
+                  lambda m: m.group(1) + " " * len(m.group(3)) + m.group(4), src, flags=re.S | re.I)
+    scan = re.sub(r"<!--.*?-->", lambda m: " " * len(m.group(0)), scan, flags=re.S)
+    for m in TAG_RE.finditer(scan):
+        closing, tag, attrs = m.group(1), m.group(2).lower(), m.group(3)
+        if closing:
+            if tag == in_h:
+                heading = re.sub(r"\s+", " ", H.unescape(re.sub(r"<[^>]+>", "", scan[h_start:m.start()]))).strip()
+                in_h = None
+            idx = next((k for k in range(len(stack) - 1, -1, -1) if stack[k]["tag"] == tag), None)
+            if idx is None:
                 continue
-        chars.append((raw[i], i, i + 1))
-        i += 1
-    return chars
+            node, ancestors = stack[idx], stack[:idx]
+            del stack[idx:]
+            if tag not in ("p", "li"):
+                continue
+            inner = src[node["inner"]:m.start()]
+            if tag == "li" and re.search(r"<p\b", inner):
+                continue
+            if any(x["tag"] in ("p", "li") for x in ancestors):
+                continue
+            reason = ""
+            if any(x["tag"] in SKIP_ANCESTORS for x in ancestors):
+                reason = "inside " + next(x["tag"] for x in ancestors if x["tag"] in SKIP_ANCESTORS)
+            elif skip:
+                for x in [node] + ancestors[::-1]:
+                    hit = skip.search(x["cls"]) or skip.search(x["id"])
+                    if hit:
+                        reason = f"class/id ~ {hit.group(0)}"
+                        break
+            if not reason:
+                r = next((x["role"] for x in [node] + ancestors[::-1] if x["role"] in SKIP_ROLES), "")
+                reason = f"role={r}" if r else ""
+            out.append({"start": node["inner"], "end": m.start(), "section": heading, "skip": reason})
+        elif tag not in VOID and not attrs.rstrip().endswith("/"):
+            stack.append({"tag": tag, "cls": attr(attrs, "class"), "id": attr(attrs, "id"),
+                          "role": attr(attrs, "role"), "inner": m.end()})
+            if tag in ("h2", "h3"):
+                in_h, h_start = tag, m.end()
+    out.sort(key=lambda b: b["start"])
+    for i, b in enumerate(out):
+        b["i"] = i
+    return out
 
 
 def balanced(seg):
     stack = []
-    for m in re.finditer(r"<(/?)([a-zA-Z][a-zA-Z0-9]*)\b[^>]*?(/?)>", seg):
-        if m.group(3) or m.group(2).lower() in {"br", "img", "wbr", "hr"}:
+    for m in TAG_RE.finditer(seg):
+        tag = m.group(2).lower()
+        if tag in VOID or m.group(3).rstrip().endswith("/"):
             continue
         if m.group(1):
-            if not stack or stack[-1] != m.group(2):
+            if not stack or stack[-1] != tag:
                 return False
             stack.pop()
         else:
-            stack.append(m.group(2))
+            stack.append(tag)
     return not stack
 
 
@@ -153,156 +166,315 @@ def absorb_tags(raw, a, b):
     for _ in range(8):
         if balanced(raw[a:b]):
             return a, b
-        close = re.match(r"</[a-zA-Z][a-zA-Z0-9]*\s*>", raw[b:])
+        close = re.match(r"</[a-zA-Z][a-zA-Z0-9-]*\s*>", raw[b:])
         opener = re.search(r"<[a-zA-Z][^<>]*>$", raw[:a])
-        if close and raw[a:b + close.end()].count("<") > raw[a:b].count("<") and balanced_gain(raw, a, b, a, b + close.end()):
+        if close and balanced(raw[a:b + close.end()]):
             b += close.end()
-        elif opener and balanced_gain(raw, a, b, opener.start(), b):
+        elif opener and balanced(raw[opener.start():b]):
             a = opener.start()
         elif close:
             b += close.end()
+        elif opener:
+            a = opener.start()
         else:
-            return a, b
+            break
     return a, b
 
 
-def balanced_gain(raw, a, b, na, nb):
-    def depth(seg):
-        d = 0
-        for m in re.finditer(r"<(/?)[a-zA-Z][a-zA-Z0-9]*\b[^>]*?(/?)>", seg):
-            if not m.group(2):
-                d += -1 if m.group(1) else 1
-        return abs(d)
-    return depth(raw[na:nb]) < depth(raw[a:b])
+# ---------- Markdown ----------
+
+MD_ATOMIC = [  # (kind, regex) regions a span may contain whole but never cut, and never sit inside
+    ("code", re.compile(r"(`+)(?:(?!\1).)+?\1")),
+    ("math", re.compile(r"(?<![\\$\w])\$(?=[^\s$\d])[^$\n]*?[^\s\\]\$(?![\d$])")),
+    ("comment", re.compile(r"%%.*?%%", re.S)),
+    ("wikilink", re.compile(r"!?\[\[[^\]\n]+\]\]")),
+    ("fnref", re.compile(r"\[\^[^\]\n]+\]")),
+    ("url", re.compile(r"(?<=\])\([^)\s]+(?:\s+\"[^\"]*\")?\)")),
+    ("autolink", re.compile(r"<https?://[^>\s]+>|(?<![(\[<])https?://[^\s)\]>]+")),
+]
+MD_NEST = [  # regions a span may contain whole, may sit inside (kp only), never cut
+    ("bold", re.compile(r"(\*\*|__)(?=\S)(.+?)(?<=\S)\1")),
+    ("highlight", re.compile(r"==(?=\S)(.+?)(?<=\S)==")),
+    ("link", re.compile(r"(?<!!)\[(?!\^)([^\]\n]+)\](?=\()")),
+]
 
 
-# ---------- Markdown blocks ----------
+def md_regions(raw):
+    regs = []
+    for kind, rx in MD_ATOMIC + MD_NEST:
+        for m in rx.finditer(raw):
+            if kind in ("bold", "highlight"):
+                inner = (m.start() + len(m.group(1)) if kind == "bold" else m.start() + 2, m.end() - (len(m.group(1)) if kind == "bold" else 2))
+            elif kind == "link":
+                inner = (m.start() + 1, m.end() - 1)
+            else:
+                inner = (m.start(), m.end())
+            regs.append({"kind": kind, "a": m.start(), "b": m.end(), "ia": inner[0], "ib": inner[1]})
+    return regs
+
+
+def md_chars(raw):
+    regs = md_regions(raw)
+    hidden = [False] * len(raw)
+    bold = [False] * len(raw)
+    mark = [False] * len(raw)
+    syntax = [False] * len(raw)
+    for r in regs:
+        if r["kind"] in ("comment", "fnref", "url"):
+            for k in range(r["a"], r["b"]):
+                hidden[k] = True
+        if r["kind"] == "wikilink":
+            body = raw[r["a"]:r["b"]]
+            bar = body.find("|")
+            if bar >= 0:  # [[target|alias]]: only the alias is visible
+                for k in range(r["a"], r["a"] + bar + 1):
+                    hidden[k] = True
+        if r["kind"] in ("bold", "highlight"):
+            arr = bold if r["kind"] == "bold" else mark
+            for k in range(r["ia"], r["ib"]):
+                arr[k] = True
+            for k in list(range(r["a"], r["ia"])) + list(range(r["ib"], r["b"])):
+                syntax[k] = True
+    return [C(ch, k, k + 1, hidden=hidden[k], bold=bold[k], role="kp" if mark[k] else None, syntax=syntax[k])
+            for k, ch in enumerate(raw)], regs
+
+
+LIST_RE = re.compile(r"^\s*([-*+]|\d+[.)])\s")
+
 
 def md_blocks(src):
-    out, lines, i, pos = [], src.split("\n"), 0, []
+    lines = src.split("\n")
     offs, o = [], 0
     for ln in lines:
         offs.append(o)
         o += len(ln) + 1
+    out, i, section = [], 0, ""
     if lines and lines[0].strip() == "---":
         i = next((k for k in range(1, len(lines)) if lines[k].strip() == "---"), 0) + 1
-    section, fence = "", False
+    fence = None
+
+    def add(a, b, reason=""):
+        start, end = offs[a], offs[b - 1] + len(lines[b - 1])
+        out.append({"start": start, "end": end, "section": section, "skip": reason})
+
     while i < len(lines):
-        ln = lines[i]
-        s = ln.strip()
+        ln, s = lines[i], lines[i].strip()
+        if fence:
+            if s.startswith(fence):
+                fence = None
+            i += 1
+            continue
         if s.startswith("```") or s.startswith("~~~"):
-            fence = not fence
+            fence = s[:3]
             i += 1
             continue
-        if fence or not s:
+        for mark in ("$$", "%%"):
+            if s.startswith(mark):
+                j = i if s.count(mark) >= 2 else i + 1
+                while j > i and j < len(lines) and mark not in lines[j]:
+                    j += 1
+                i = j + 1
+                break
+        else:
+            mark = None
+        if mark:
+            continue
+        if not s:
             i += 1
             continue
-        if s.startswith("#"):
+        if re.match(r"^#{1,6}\s", s):
             section = s.lstrip("#").strip()
             i += 1
             continue
-        if s.startswith("|") or s.startswith("> [!") or s.startswith("![") or s.startswith("<") or re.match(r"^[-*_]{3,}$", s):
+        if re.match(r"^#\S", s) or s.startswith("|") or s.startswith("![") or s.startswith("<") or re.match(r"^[-*_]{3,}$", s):
             i += 1
             continue
+        if s.startswith(">"):
+            j = i
+            while j < len(lines) and lines[j].strip().startswith(">"):
+                j += 1
+            add(i, j, "blockquote/callout")
+            i = j
+            continue
+        if re.match(r"^\[\^[^\]]+\]:", s):
+            j = i + 1
+            while j < len(lines) and lines[j].startswith(("    ", "\t")):
+                j += 1
+            add(i, j, "footnote definition")
+            i = j
+            continue
         j = i + 1
-        is_item = bool(re.match(r"^\s*([-*+]|\d+[.)])\s", ln))
-        while j < len(lines) and lines[j].strip() and not is_item and not re.match(r"^\s*([-*+]|\d+[.)])\s|#|\||```", lines[j]):
-            j += 1
-        start, end = offs[i], offs[j - 1] + len(lines[j - 1])
-        raw = src[start:end]
-        text = re.sub(r"\s+", " ", raw).strip()
-        out.append({"start": start, "end": end, "section": section, "cls": "", "text": text, "skipped": False})
+        if LIST_RE.match(ln):
+            while j < len(lines) and lines[j].strip() and lines[j].startswith((" ", "\t")) and not LIST_RE.match(lines[j]):
+                j += 1
+        else:
+            while j < len(lines) and lines[j].strip() and not LIST_RE.match(lines[j]) and \
+                    not re.match(r"^(#{1,6}\s|\||```|~~~|>|\$\$|%%|\[\^[^\]]+\]:)", lines[j].strip()):
+                j += 1
+        add(i, j)
         i = j
     for k, b in enumerate(out):
         b["i"] = k
+        if not b["skip"]:
+            chars, regs = md_chars(src[b["start"]:b["end"]])
+            vis = [c for c in chars if not c.hidden and not c.syntax and not c.ch.isspace()]
+            linked = sum(1 for c in vis if any(r["kind"] in ("link", "wikilink", "autolink") and r["a"] <= c.a < r["b"] for r in regs))
+            if vis and linked / len(vis) > 0.6:
+                b["skip"] = "mostly links"
     return out
 
 
-def md_textmap(raw):
-    return [(ch, k, k + 1) for k, ch in enumerate(raw)]
+def md_check(raw, regs, a, b, role):
+    """Return adjusted (a, b) or a reason string."""
+    if "\n" in raw[a:b]:
+        return "crosses a line break"
+    for r in regs:  # a span covering a region's whole text takes the region's markers with it
+        if r["kind"] not in ("bold", "highlight", "link"):
+            continue
+        if a == r["ia"] and b >= r["ib"]:
+            a = r["a"]
+        if b == r["ib"] and a <= r["ia"]:
+            if r["kind"] == "link":
+                url = next((u for u in regs if u["kind"] == "url" and u["a"] == r["b"]), None)
+                b = url["b"] if url else r["b"]
+            else:
+                b = r["b"]
+    for r in regs:
+        inside = r["a"] <= a and b <= r["b"]
+        a_in, b_in = r["a"] < a < r["b"], r["a"] < b < r["b"]
+        if inside and r["kind"] in ("code", "math", "comment", "wikilink", "fnref", "url", "autolink"):
+            return f"inside {r['kind']}"
+        if inside and r["kind"] in ("bold", "highlight") and (role != "kp" or r["kind"] == "highlight"):
+            return "already emphasised"
+        if inside and r["kind"] == "link" and not (r["ia"] <= a and b <= r["ib"]) and not (a == r["a"]):
+            return "cuts link"
+        if a_in != b_in:
+            return f"cuts {r['kind']}"
+    return a, b
 
 
-def md_ok(raw, a, b):
-    seg = raw[a:b]
-    if seg.count("**") % 2 or seg.count("==") % 2 or seg.count("[") != seg.count("]") or seg.count("(") != seg.count(")"):
-        return False
-    before = raw[:a]
-    if before.rfind("](") > before.rfind(")"):
-        return False
-    return True
+# ---------- shared ----------
+
+def chars_of(raw, md):
+    return md_chars(raw) if md else (html_chars(raw), None)
 
 
-# ---------- commands ----------
+def visible_text(chars, show_bold=True):
+    out, prev_bold = [], False
+    for c in chars:
+        if c.hidden or c.syntax:
+            continue
+        b = show_bold and c.bold and c.role is None
+        if b != prev_bold:
+            out.append("**")
+            prev_bold = b
+        out.append(c.ch)
+    if prev_bold:
+        out.append("**")
+    return re.sub(r"\s+", " ", "".join(out)).strip()
 
-def load_blocks(path, skip_re):
+
+def load(path, skip_re):
     src = Path(path).read_text(encoding="utf-8")
-    return src, (md_blocks(src) if is_md(path) else html_blocks(src, skip_re))
+    md = is_md(path)
+    blocks = md_blocks(src) if md else html_blocks(src, skip_re)
+    for b in blocks:
+        chars, _ = chars_of(src[b["start"]:b["end"]], md)
+        b["chars"] = chars
+        b["text"] = visible_text(chars, show_bold=False)
+        b["display"] = visible_text(chars, show_bold=True)
+        vis = [c for c in chars if not c.hidden and not c.syntax and not c.ch.isspace()]
+        b["bold_share"] = (sum(1 for c in vis if c.bold) / len(vis)) if vis else 0
+    return src, md, blocks
 
 
 def cmd_extract(a):
-    _, blocks = load_blocks(a.page, a.skip_class)
-    blocks = [b for b in blocks if len(b["text"]) >= a.min_chars and not b["skipped"]]
+    _, _, blocks = load(a.page, a.skip_class)
+    shown = [b for b in blocks if len(b["text"]) >= a.min_chars and (a.show_skipped or not b["skip"])]
     if a.json:
-        print(json.dumps([{k: b[k] for k in ("i", "section", "text")} for b in blocks], ensure_ascii=False, indent=1))
+        print(json.dumps([{"i": b["i"], "section": b["section"], "text": b["display"], "bold_share": round(b["bold_share"], 2),
+                           **({"skipped": b["skip"]} if b["skip"] else {})} for b in shown], ensure_ascii=False, indent=1))
     else:
         last = None
-        for b in blocks:
+        for b in shown:
             if b["section"] != last:
                 print(f"\n## {b['section'] or '(no section)'}")
                 last = b["section"]
-            print(f"[{b['i']}] ({len(b['text'])}) {b['text']}")
-    print(f"\n{len(blocks)} blocks >= {a.min_chars} chars", file=sys.stderr)
+            flags = (" ALREADY-BOLD" if b["bold_share"] >= 0.5 else "") + (f" SKIPPED({b['skip']})" if b["skip"] else "")
+            print(f"[{b['i']}] ({len(b['text'])}){flags} {b['display']}")
+    hidden = sum(1 for b in blocks if b["skip"])
+    print(f"\n{len(shown)} blocks shown (>= {a.min_chars} chars); {hidden} skipped by structure; "
+          f"existing bold shown as **…**", file=sys.stderr)
     return 0
 
 
-def locate(raw, quote, md):
-    cm = md_textmap(raw) if md else html_textmap(raw)
-    noise = MD_NOISE if md else frozenset()
-    plain = "".join(c for c, _, _ in cm)
-    hay = sig(plain, noise)
-    needle = "".join(c for c, _ in sig(quote, noise))
+def find(chars, quote, role):
+    """Locate quote in a block's chars; returns (first_char_idx, last_char_idx) or None."""
+    sig = [(fold(c.ch), k) for k, c in enumerate(chars) if not c.hidden and not c.syntax and not c.ch.isspace()]
+    hay = "".join(f for f, _ in sig)
+    flat = [k for f, k in sig for _ in f]
+    quote = quote.replace("**", "").replace("==", "")  # extract shows existing bold as **…**
+    needle = "".join(fold(ch) for ch in quote if not ch.isspace())
     if not needle:
         return None
-    stream = "".join(c for c, _ in hay)
-    k = stream.find(needle)
-    if k < 0:
-        return None
-    first, last = hay[k][1], hay[k + len(needle) - 1][1]
-    return cm[first][1], cm[last][2], first, last
+    start = 0
+    while True:
+        p = hay.find(needle, start)
+        if p < 0:
+            return None
+        first, last = flat[p], flat[p + len(needle) - 1]
+        if role == "n":
+            vis = [k for k, c in enumerate(chars) if not c.hidden and not c.syntax]
+            pos = {k: n for n, k in enumerate(vis)}
+            before = chars[vis[pos[first] - 1]].ch if pos[first] > 0 else ""
+            after = chars[vis[pos[last] + 1]].ch if pos[last] + 1 < len(vis) else ""
+            edge = lambda x: x.isascii() and x.isalnum()
+            if (edge(chars[first].ch) and edge(before)) or (edge(chars[last].ch) and edge(after)):
+                start = p + 1
+                continue
+        return first, last
 
 
-def wrap_html(role):
+def wrap(md, role):
+    if md:
+        return ("==", "==") if role == "kp" else ("**", "**")
     return {"kp": ('<strong class="re-kp" data-re="kp">', "</strong>"),
             "n": ('<span class="re-n" data-re="n">', "</span>"),
             "term": ('<strong class="re-term" data-re="term">', "</strong>")}[role]
 
 
-def wrap_md(role):
-    return ("==", "==") if role == "kp" else ("**", "**")
-
-
 def hex_rgb(h):
     h = h.lstrip("#")
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
     return tuple(int(h[k:k + 2], 16) for k in (0, 2, 4))
+
+
+def mix(rgb, toward, t):
+    return tuple(round(c + (w - c) * t) for c, w in zip(rgb, toward))
+
+
+def to_hex(rgb):
+    return "#" + "".join(f"{c:02x}" for c in rgb)
 
 
 DARK_SEL = ':root[data-theme="dark"], :root.dark, html.dark, body.dark, :root[data-color-scheme="dark"]'
 LIGHT_SEL = ':root:not([data-theme="light"]):not(.light):not([data-color-scheme="light"])'
 
 
-def css_block(accent, ink, ink_dark):
+def css_block(accent, accent_dark, ink, ink_dark):
     r, g, b = hex_rgb(accent)
-    lr, lg, lb = (round(c + (255 - c) * 0.3) for c in (r, g, b))
-    light = f"--re-wash: rgba({r},{g},{b},.28); --re-num: {ink or 'inherit'};"
-    dark = f"--re-wash: rgba({lr},{lg},{lb},.32); --re-num: {(ink_dark or '#d6e4f5') if ink else 'inherit'};"
-    # Dark values follow the OS unless the page forces light, and follow a page-level dark switch.
+    dr, dg, db = hex_rgb(accent_dark) if accent_dark else mix((r, g, b), (255, 255, 255), 0.4)
+    num_dark = ink_dark or (to_hex(mix(hex_rgb(ink), (255, 255, 255), 0.75)) if ink else "")
+    light = f"--re-wash: rgba({r},{g},{b},.30); --re-num: {ink or 'inherit'};"
+    dark = f"--re-wash: rgba({dr},{dg},{db},.40); --re-num: {num_dark or 'inherit'};"
     return f"""{CSS_START}
 :root {{ {light} }}
 @media (prefers-color-scheme: dark) {{ {LIGHT_SEL} {{ {dark} }} }}
 {DARK_SEL} {{ {dark} }}
-p strong.re-kp, li strong.re-kp, blockquote strong.re-kp {{ color: inherit; font-family: inherit; font-weight: 600; background: linear-gradient(transparent 58%, var(--re-wash) 58%); -webkit-box-decoration-break: clone; box-decoration-break: clone; }}
-.re-n {{ font-weight: 600; color: var(--re-num); font-variant-numeric: lining-nums tabular-nums; }}
-p strong.re-term, li strong.re-term {{ color: inherit; font-family: inherit; font-weight: 600; }}
+p strong.re-kp, li strong.re-kp {{ color: inherit; font-family: inherit; font-weight: 700; background: linear-gradient(transparent 58%, var(--re-wash) 58%); -webkit-box-decoration-break: clone; box-decoration-break: clone; }}
+.re-n {{ font-weight: 700; color: var(--re-num); font-variant-numeric: lining-nums tabular-nums; }}
+p strong.re-term, li strong.re-term {{ color: inherit; font-family: inherit; font-weight: 700; }}
 {CSS_END}
 """
 
@@ -323,8 +495,7 @@ def strip_html_emphasis(src):
                 raise SystemExit(f"unclosed <{tag}> wrapper at {m.start()}")
             depth += -1 if t.group(1) else 1
             k = t.end()
-        close_start = t.start()
-        src = src[:m.start()] + src[m.end():close_start] + src[k:]
+        src = src[:m.start()] + src[m.end():t.start()] + src[k:]
 
 
 def cmd_apply(a):
@@ -334,143 +505,204 @@ def cmd_apply(a):
         src = strip_html_emphasis(src)
     blocks = md_blocks(src) if md else html_blocks(src, a.skip_class)
     by_i = {b["i"]: b for b in blocks}
+    cache = {}
+
+    def cs(b):
+        if b["i"] not in cache:
+            cache[b["i"]] = chars_of(src[b["start"]:b["end"]], md)
+        return cache[b["i"]]
+
     spec = json.loads(Path(a.spans).read_text(encoding="utf-8"))
-    unmatched, relocated, edits, counts, plan = [], [], [], {r: 0 for r in ROLES}, {}
+    problems, notes, edits, counts, plan = [], [], [], {r: 0 for r in ROLES}, {}
     for item in spec.get("blocks", []):
         b = by_i.get(item.get("i"))
         if b is None:
-            unmatched.append(f"[{item.get('i')}] no such block")
+            problems.append(f"[{item.get('i')}] no such block")
             continue
-        spans = sorted((s for s in item.get("spans", []) if s.get("role") in ROLES), key=lambda s: PRIORITY[s["role"]])
-        for s in spans:
+        for s in item.get("spans", []):
+            if s.get("role") not in ROLES or not s.get("quote"):
+                problems.append(f"[{b['i']}] bad span {s}")
+                continue
             target = b
-            if locate(src[b["start"]:b["end"]], s["quote"], md) is None:
-                hits = [x for x in blocks if x is not b and locate(src[x["start"]:x["end"]], s["quote"], md)]
+            if find(cs(b)[0], s["quote"], s["role"]) is None:
+                hits = [x for x in blocks if x is not b and find(cs(x)[0], s["quote"], s["role"])]
                 if len(hits) != 1:
-                    unmatched.append(f"[{b['i']}] {s['role']} not found: {s['quote'][:40]}")
+                    problems.append(f"[{b['i']}] {s['role']} not found{' (ambiguous elsewhere)' if hits else ''}: {s['quote'][:40]}")
                     continue
                 target = hits[0]
-                relocated.append(f"[{b['i']}→{target['i']}] {s['quote'][:30]}")
+                notes.append(f"RELOCATED [{b['i']}→{target['i']}] {s['quote'][:30]}")
             plan.setdefault(target["i"], []).append(s)
-    for i, spans in plan.items():
+    for i, spans in sorted(plan.items()):
         b = by_i[i]
         raw = src[b["start"]:b["end"]]
-        spans = sorted(spans, key=lambda s: PRIORITY[s["role"]])
+        chars, regs = cs(b)
         taken, wraps = [], []
-        for s in spans:
-            loc = locate(raw, s["quote"], md)
-            ra, rb, ta, tb = loc
-            if not md:
-                ra, rb = absorb_tags(raw, ra, rb)
-            if any(ta <= y and x <= tb for x, y in taken):
-                continue  # overlaps a higher-priority span
-            if (md and not md_ok(raw, ra, rb)) or (not md and not balanced(raw[ra:rb])):
-                unmatched.append(f"[{b['i']}] {s['role']} crosses markup: {s['quote'][:40]}")
+        for s in sorted(spans, key=lambda s: PRIORITY[s["role"]]):
+            first, last = find(chars, s["quote"], s["role"])
+            if any(first <= y and x <= last for x, y in taken):
                 continue
-            taken.append((ta, tb))
+            ra, rb = chars[first].a, chars[last].b
+            if md:
+                res = md_check(raw, regs, ra, rb, s["role"])
+                if isinstance(res, str):
+                    (notes if res == "already emphasised" else problems).append(
+                        f"{'SKIPPED' if res == 'already emphasised' else ''}[{i}] {s['role']} {res}: {s['quote'][:40]}")
+                    continue
+                ra, rb = res
+            else:
+                ra, rb = absorb_tags(raw, ra, rb)
+                if not balanced(raw[ra:rb]):
+                    problems.append(f"[{i}] {s['role']} cuts a tag: {s['quote'][:40]}")
+                    continue
+            taken.append((first, last))
             wraps.append((ra, rb, s["role"]))
             counts[s["role"]] += 1
         for ra, rb, role in sorted(wraps, reverse=True):
-            o, c = (wrap_md if md else wrap_html)(role)
+            o, c = wrap(md, role)
             raw = raw[:ra] + o + raw[ra:rb] + c + raw[rb:]
         edits.append((b["start"], b["end"], raw))
     for start, end, raw in sorted(edits, reverse=True):
         src = src[:start] + raw + src[end:]
     if not md:
-        css = css_block(a.accent, a.ink, a.ink_dark)
+        css = css_block(a.accent, a.accent_dark, a.ink, a.ink_dark)
         if "</style>" in src:
             src = src.replace("</style>", css + "</style>", 1)
         else:
             src = re.sub(r"</head>", f"<style>\n{css}</style>\n</head>", src, count=1, flags=re.I)
     Path(a.out).write_text(src, encoding="utf-8")
-    for u in relocated:
-        print("RELOCATED", u)
-    for u in unmatched:
-        print("UNMATCHED", u)
-    print(f"applied kp={counts['kp']} n={counts['n']} term={counts['term']} → {a.out}; unmatched {len(unmatched)}")
-    return 1 if unmatched and not a.allow_unmatched else 0
+    for n in notes:
+        print(n if n.startswith(("RELOCATED", "SKIPPED")) else "NOTE " + n)
+    for p in problems:
+        print("UNMATCHED", p)
+    print(f"applied kp={counts['kp']} n={counts['n']} term={counts['term']} → {a.out}; unmatched {len(problems)}")
+    return 1 if problems and not a.allow_unmatched else 0
 
 
 def cmd_reset(a):
     if is_md(a.page):
-        print("reset only supports HTML; Markdown emphasis is ordinary ==/** syntax", file=sys.stderr)
+        print("reset only supports HTML; restore Markdown from your before.md", file=sys.stderr)
         return 2
-    src = strip_html_emphasis(Path(a.page).read_text(encoding="utf-8"))
-    Path(a.out).write_text(src, encoding="utf-8")
+    Path(a.out).write_text(strip_html_emphasis(Path(a.page).read_text(encoding="utf-8")), encoding="utf-8")
     print(f"reset → {a.out}")
     return 0
 
 
 # ---------- audit ----------
 
-def md_as_html(src):
-    blocks = md_blocks(src)
-    parts = []
-    for b in blocks:
-        t = H.escape(src[b["start"]:b["end"]], quote=False)
-        t = re.sub(r"==(.+?)==", r'<strong class="re-kp">\1</strong>', t)
-        t = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", t)
-        parts.append(f"<p>{t}</p>")
-    return "<body>" + "\n".join(parts) + "</body>"
-
-
-def plain(doc, md):
-    if md:
-        return re.sub(r"\s+", "", doc.replace("==", "").replace("**", ""))
+def plain_html(doc):
     doc = re.sub(r"<(script|style|template)\b[^>]*>.*?</\1>", "", doc, flags=re.S | re.I)
     return re.sub(r"\s+", " ", H.unescape(re.sub(r"<[^>]+>", "", doc))).strip()
+
+
+def md_only_markers_added(before, after):
+    sm = difflib.SequenceMatcher(None, before, after, autojunk=False)
+    for op, i1, i2, j1, j2 in sm.get_opcodes():
+        if op == "equal":
+            continue
+        if op == "insert" and set(after[j1:j2]) <= {"=", "*"}:
+            continue
+        line = before.count("\n", 0, i1) + 1
+        return f"line {line}: {op} {before[i1:i2][:30]!r} → {after[j1:j2][:30]!r}"
+    return None
+
+
+def runs(chars, role):
+    n, prev = 0, False
+    for c in chars:
+        cur = c.role == role
+        if cur and not prev:
+            n += 1
+        prev = cur
+    return n
 
 
 def cmd_audit(a):
     md = is_md(a.page)
     doc = Path(a.page).read_text(encoding="utf-8")
     errors, warns = [], []
+    base_blocks = None
     if a.baseline:
-        x, y = plain(Path(a.baseline).read_text(encoding="utf-8"), md), plain(doc, md)
-        if x != y:
+        before = Path(a.baseline).read_text(encoding="utf-8")
+        if md:
+            bad = md_only_markers_added(before, doc)
+            if bad:
+                errors.append(f"text changed vs baseline (only == and ** may be inserted): {bad}")
+            _, _, base_blocks = load(a.baseline, a.skip_class)
+        elif plain_html(before) != plain_html(doc):
+            x, y = plain_html(before), plain_html(doc)
             k = next((i for i, (p, q) in enumerate(zip(x, y)) if p != q), min(len(x), len(y)))
             errors.append(f"text changed vs baseline at char {k}: …{x[max(0, k - 20):k + 20]}… → …{y[max(0, k - 20):k + 20]}…")
-    view = md_as_html(doc) if md else doc
-    blocks = [b for b in html_blocks(view, a.skip_class) if not b["skipped"]]
-    prose = emph = 0
-    long_n = bare = 0
-    kp_total = n_total = 0
+    _, _, blocks = load(a.page, a.skip_class)
+    blocks = [b for b in blocks if not b["skip"]]
+    base_by_start = {}
+    if md and base_blocks is not None:
+        base_list = [b for b in base_blocks if not b["skip"]]
+        if len(base_list) == len(blocks):
+            base_by_start = {id(b): bb for b, bb in zip(blocks, base_list)}
+    prose = existing = added = kp_total = n_total = long_n = bare = 0
+    rows = []
     for b in blocks:
-        inner = view[b["start"]:b["end"]]
-        t = b["text"]
-        if not t:
+        vis = [c for c in b["chars"] if not c.hidden and not c.syntax and not c.ch.isspace()]
+        if not vis:
             continue
-        kps = re.findall(r'<strong\b[^>]*class="re-kp"[^>]*>(.*?)</strong>|<mark\b[^>]*>(.*?)</mark>', inner, re.S)
-        kps = [H.unescape(re.sub(r"<[^>]+>", "", x or y)) for x, y in kps]
-        nums = re.findall(r'<span\b[^>]*class="re-n"[^>]*>(.*?)</span>', inner, re.S)
-        strongs = [H.unescape(re.sub(r"<[^>]+>", "", s)) for s in re.findall(r"<(?:strong|b)\b[^>]*>(.*?)</(?:strong|b)>", inner, re.S)]
-        e = sum(len(s) for s in strongs) + sum(len(H.unescape(re.sub(r"<[^>]+>", "", n))) for n in nums)
-        prose += len(t)
-        emph += min(e, len(t))
-        kp_total += len(kps)
-        n_total += len(nums)
-        if len(kps) > 1:
-            errors.append(f"{len(kps)} key sentences in one block: {t[:24]}…")
-        for k in kps:
-            if len(k) > 0.6 * len(t):
-                errors.append(f"key sentence is {len(k)}/{len(t)} chars of its block: {k[:24]}…")
-        if len(nums) > 4:
-            warns.append(f"{len(nums)} numbers highlighted in one block: {t[:24]}…")
-        if len(t) >= 180:
+        L = len(vis)
+        if md:
+            hi = sum(1 for c in vis if c.role == "kp")
+            bo = sum(1 for c in vis if c.bold and c.role is None)
+            kp_n, bold_runs = runs(vis, "kp"), sum(1 for k, c in enumerate(vis) if c.bold and (k == 0 or not vis[k - 1].bold))
+            bb = base_by_start.get(id(b))
+            if bb is not None:
+                bvis = [c for c in bb["chars"] if not c.hidden and not c.syntax and not c.ch.isspace()]
+                bbo = sum(1 for c in bvis if c.bold)
+                bhi = sum(1 for c in bvis if c.role == "kp")
+                b_runs = sum(1 for k, c in enumerate(bvis) if c.bold and (k == 0 or not bvis[k - 1].bold))
+                ex, ad = bbo + bhi, max(0, (bo + hi) - (bbo + bhi))
+                kp_n -= runs(bvis, "kp")
+                n_n = max(0, bold_runs - b_runs)
+            else:
+                ex, ad, n_n = bo, hi, 0
+            kp_chars = hi
+        else:
+            ex = sum(1 for c in vis if c.bold and not c.role)
+            ad = sum(1 for c in vis if c.role)
+            kp_chars = sum(1 for c in vis if c.role == "kp")
+            kp_n, n_n = runs(vis, "kp"), runs(vis, "n")
+        prose += L
+        existing += min(ex, L)
+        added += min(ad, L)
+        kp_total += kp_n
+        n_total += n_n
+        rows.append((ad / L, b["i"], b["text"][:28], ad, L))
+        if kp_n > 1:
+            errors.append(f"[{b['i']}] {kp_n} key sentences in one block: {b['text'][:24]}…")
+        if kp_chars > 0.6 * L:
+            errors.append(f"[{b['i']}] key sentence is {kp_chars}/{L} chars of its block: {b['text'][:24]}…")
+        if n_n > 3:
+            warns.append(f"[{b['i']}] {n_n} numbers highlighted in one block (aim for 1–2)")
+        if L >= 180:
             long_n += 1
-            bare += not (kps or nums or strongs)
-    share = emph / (prose or 1)
+            bare += (ad == 0 and ex == 0)
+    share, base_share = added / (prose or 1), existing / (prose or 1)
     if prose >= 1500 and share > 0.18:
-        errors.append(f"emphasis share {share:.1%} > 18% (everything loud = nothing loud)")
-    if prose >= 1500 and share < 0.03 and long_n >= 10:
-        warns.append(f"emphasis share {share:.1%} < 3% across {long_n} long blocks (no skim path)")
+        errors.append(f"added emphasis {share:.1%} > 18% — trim the blocks listed below")
+    if prose >= 1500 and share < 0.03 and long_n >= 10 and (md is False or a.baseline):
+        warns.append(f"added emphasis {share:.1%} < 3% across {long_n} long blocks (no skim path)")
+    if prose >= 1500 and share + base_share > 0.30:
+        warns.append(f"page total {share + base_share:.1%} (existing bold {base_share:.1%} + added {share:.1%}) is loud — prefer numbers-only in already-bold blocks")
     if long_n and bare / long_n > 0.5:
-        warns.append(f"{bare}/{long_n} long blocks have no anchor")
+        warns.append(f"{bare}/{long_n} long blocks have no anchor at all")
     for w in warns:
         print("WARN", w)
     for e in errors:
         print("FAIL", e)
-    print(f"emphasis: {kp_total} kp, {n_total} numbers, share {share:.1%}, bare long blocks {bare}/{long_n} → {'PASS' if not errors else 'FAIL'}")
+    top = sorted(rows, reverse=True)[:a.top]
+    if top and (errors or a.top_always):
+        print("top blocks by added emphasis:")
+        for s, i, t, ad, L in top:
+            print(f"  [{i}] {s:.0%} ({ad}/{L}) {t}…")
+    md_note = "" if not md or a.baseline else " (Markdown without --baseline: highlights only)"
+    print(f"emphasis: {kp_total} kp, {n_total} numbers, added {share:.1%}, existing bold {base_share:.1%}, "
+          f"bare long blocks {bare}/{long_n}{md_note} → {'PASS' if not errors else 'FAIL'}")
     return 0 if not errors else 1
 
 
@@ -488,18 +720,22 @@ def cmd_taste(a):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--version", action="version", version=f"reading-emphasis {VERSION}")
     sub = p.add_subparsers(dest="cmd", required=True)
-    e = sub.add_parser("extract"); e.add_argument("page"); e.add_argument("--min-chars", type=int, default=80); e.add_argument("--json", action="store_true")
+    e = sub.add_parser("extract"); e.add_argument("page"); e.add_argument("--min-chars", type=int, default=60)
+    e.add_argument("--show-skipped", action="store_true"); e.add_argument("--json", action="store_true")
     ap = sub.add_parser("apply"); ap.add_argument("page"); ap.add_argument("spans"); ap.add_argument("--out", required=True)
-    ap.add_argument("--accent", default="#E8B23D", help="marker colour (use the style pack's accent)")
-    ap.add_argument("--ink", default="", help="number colour (style pack's heading/navy ink); empty = inherit")
-    ap.add_argument("--ink-dark", default="", help="number colour in dark mode (default #d6e4f5 when --ink is set)")
+    ap.add_argument("--accent", default="#E8B23D", help="marker colour (the page's accent)")
+    ap.add_argument("--accent-dark", default="", help="marker colour in dark mode (default: --accent lightened)")
+    ap.add_argument("--ink", default="", help="number colour (distinct from body text, links and existing bold); empty = inherit")
+    ap.add_argument("--ink-dark", default="", help="number colour in dark mode (default: --ink lightened)")
     ap.add_argument("--allow-unmatched", action="store_true")
     r = sub.add_parser("reset"); r.add_argument("page"); r.add_argument("--out", required=True)
     au = sub.add_parser("audit"); au.add_argument("page"); au.add_argument("--baseline")
+    au.add_argument("--top", type=int, default=5); au.add_argument("--top-always", action="store_true")
     sub.add_parser("taste")
     for sp in (e, ap, au):
-        sp.add_argument("--skip-class", default=DEFAULT_SKIP, help="regex on block/ancestor class to skip")
+        sp.add_argument("--skip-class", default=DEFAULT_SKIP, help="regex on block/ancestor class or id to skip")
     a = p.parse_args()
     return {"extract": cmd_extract, "apply": cmd_apply, "reset": cmd_reset, "audit": cmd_audit, "taste": cmd_taste}[a.cmd](a)
 

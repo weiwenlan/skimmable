@@ -1,0 +1,22 @@
+name: test
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.9", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python skills/reading-emphasis/tests/test_emph.py -v
+      - name: demo still round-trips
+        run: |
+          E=skills/reading-emphasis/scripts/emph.py
+          python $E apply examples/port-alder/before.html examples/port-alder/spans.json --out /tmp/after.html --accent '#6E8D7F' --ink '#001643' --ink-dark '#c9d8f0'
+          python $E audit /tmp/after.html --baseline examples/port-alder/before.html
+          diff -q /tmp/after.html examples/port-alder/after.html

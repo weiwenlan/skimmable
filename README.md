@@ -45,14 +45,14 @@ The CLI can also be run by hand:
 
 ```bash
 E=skills/reading-emphasis/scripts/emph.py
-python3 $E extract page.html                 # numbered candidate paragraphs
+python3 $E extract page.html                 # numbered candidate blocks; existing bold shown as **…**
 python3 $E apply page.html spans.json --out out.html --accent '#6E8D7F' --ink '#001643'
-python3 $E audit out.html --baseline page.html
-python3 $E reset out.html --out clean.html   # remove everything it added
+python3 $E audit out.html --baseline page.html   # added vs existing emphasis, text-unchanged check
+python3 $E reset out.html --out clean.html   # remove everything it added (HTML)
 python3 $E taste                             # which taste-rules file is active
 ```
 
-Markdown notes get `==highlight==` and `**bold**`, so they render natively in Obsidian.
+Markdown notes get `==highlight==` and `**bold**`, so they render natively in Obsidian. The script never writes inside wikilinks, inline code, math, link URLs or footnote references, never nests bold in bold, and the audit rejects any change other than inserted `==`/`**`.
 
 ### Taste memory
 
@@ -64,6 +64,8 @@ The mechanisms were studied from four shipping highlighters — AI Highlighter (
 
 - **Quote-and-anchor.** The agent returns verbatim quotes per numbered block. The script matches them on a whitespace-, case- and quote-style-insensitive character stream, so a match can cross inline tags but never cuts a link or tag in half. Quotes it cannot find are reported and dropped instead of guessed. A quote filed under the wrong block is moved to its real block when it occurs nowhere else.
 - **Priority on overlap:** `kp` > `n` > `term`.
+- **Structure-aware extraction.** Footnote markers and link URLs are invisible to matching; endnotes, block quotes, callouts, captions, tables and asides are skipped by element, class, id and ARIA role; numbers must match on word boundaries (`46` never lands inside `1946`).
+- **The audit separates the page's own bold from what was added**, gates only the added share, and lists the heaviest blocks when it fails.
 - **Theme-aware colours** follow both the OS (`prefers-color-scheme`) and the page's own toggle (`data-theme="dark"`, `.dark`). Key sentences keep the paragraph's text colour even when the page colours `<strong>`.
 - **Idempotent.** Running `apply` again first removes its own previous wrappers and CSS, so you can iterate.
 

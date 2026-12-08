@@ -43,7 +43,7 @@ class EmphTest(unittest.TestCase):
         r, out = self.apply([{"i": 1, "spans": [{"quote": "一吨矿石的运价约 3 美元，两头相差", "role": "kp"}]},
                              {"i": 2, "spans": [{"quote": "的码头工人，和新港区", "role": "kp"}]}])
         self.assertEqual(r.returncode, 1)
-        self.assertIn("crosses markup", r.stdout)
+        self.assertIn("cuts a tag", r.stdout)
         self.assertIn('<strong class="re-kp" data-re="kp">一吨矿石的运价约 <strong>3 美元</strong>，两头相差</strong>', out)
 
     def test_overlap_keeps_higher_priority(self):
@@ -88,6 +88,98 @@ class EmphTest(unittest.TestCase):
         self.assertIn("过境 **2.5%** 的关税，==它留住了贸易，留不住工厂==。", text)
         self.assertIn("| a | b |", text)
         self.assertEqual(run("audit", str(out), "--baseline", str(md)).returncode, 0)
+
+
+MD_NOTE = """---
+title: t
+tags: [x]
+---
+#history #port
+# 章
+
+港城的码头工人在 1946 年达到顶峰，见 [[港城档案|港城]] 与 `port_v2` 的记录，**一吨矿石的运价约 3 美元**；工厂随后外迁，城市只剩下贸易。
+第二行写的是运费一降，工厂就不必再挨着港口。[^1]
+
+> [!note] 编者按
+> 这一段是 callout 正文，不应该被当成正文候选块来处理，哪怕它写得足够长足够长。
+
+%% 这是注释，不该被标 %%
+
+[^1]: 这是脚注定义，也不该被标，哪怕它写得足够长足够长足够长足够长足够长。
+"""
+
+
+class MarkdownSafety(unittest.TestCase):
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+        self.md = self.d / "n.md"
+        self.md.write_text(MD_NOTE, encoding="utf-8")
+
+    def apply(self, spans):
+        sp = self.d / "s.json"
+        sp.write_text(json.dumps({"blocks": [{"i": 0, "spans": spans}]}, ensure_ascii=False), encoding="utf-8")
+        out = self.d / "o.md"
+        r = run("apply", str(self.md), str(sp), "--out", str(out))
+        return r, out.read_text(encoding="utf-8")
+
+    def test_only_prose_paragraph_is_a_candidate(self):
+        blocks = json.loads(run("extract", str(self.md), "--json", "--min-chars", "1").stdout)
+        self.assertEqual(len(blocks), 1)
+        self.assertNotIn("port_v2`", blocks[0]["text"].replace("`port_v2`", ""))
+        self.assertIn("**一吨矿石的运价约 3 美元**", blocks[0]["text"])
+
+    def test_never_writes_inside_wikilink_code_or_existing_bold(self):
+        r, out = self.apply([{"quote": "港城", "role": "term"}, {"quote": "port_v2", "role": "term"},
+                             {"quote": "3 美元", "role": "n"}])
+        self.assertIn("[[港城档案|港城]]", out)
+        self.assertIn("`port_v2`", out)
+        self.assertNotIn("****", out)
+        self.assertIn("SKIPPED", r.stdout)
+
+    def test_number_needs_a_boundary(self):
+        r, out = self.apply([{"quote": "946", "role": "n"}])
+        self.assertIn("not found", r.stdout)
+        self.assertNotIn("1**946**", out)
+
+    def test_kp_ending_on_bold_takes_the_markers_and_no_line_break(self):
+        r, out = self.apply([{"quote": "的记录，一吨矿石的运价约 3 美元", "role": "kp"}])
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("==的记录，**一吨矿石的运价约 3 美元**==", out)
+        r, _ = self.apply([{"quote": "只剩下贸易。第二行写的是", "role": "kp"}])
+        self.assertIn("line break", r.stdout)
+
+    def test_audit_catches_edits_hidden_inside_markup(self):
+        bad = self.d / "bad.md"
+        bad.write_text(MD_NOTE.replace("`port_v2`", "`port_**v2**`").replace("见 [[", "看 [["), encoding="utf-8")
+        a = run("audit", str(bad), "--baseline", str(self.md))
+        self.assertEqual(a.returncode, 1)
+        self.assertIn("text changed", a.stdout)
+
+
+class HtmlStructure(unittest.TestCase):
+    def test_footnote_markers_endnotes_quotes_and_existing_bold(self):
+        d = Path(tempfile.mkdtemp())
+        page = d / "p.html"
+        page.write_text("""<html><head><style></style></head><body>
+<p>The line closed after twelve years.<sup><a href="#fn1">1</a></sup> Then the town voted, and in 1946 about 46 percent agreed.</p>
+<blockquote><p>A quoted passage that is long enough to be a candidate but belongs to someone else entirely.</p></blockquote>
+<section class="endnotes"><ol><li id="fn1">A footnote that is long enough to look like prose but must never be offered.</li></ol></section>
+<p><strong>Already bold sentence that the page itself emphasises heavily, long enough to count.</strong> Tail.</p>
+</body></html>""", encoding="utf-8")
+        blocks = json.loads(run("extract", str(page), "--json", "--min-chars", "1").stdout)
+        self.assertEqual(len(blocks), 2)
+        self.assertNotIn("years.1", blocks[0]["text"])
+        self.assertGreater(blocks[1]["bold_share"], 0.5)
+        sp = d / "s.json"
+        sp.write_text(json.dumps({"blocks": [{"i": 0, "spans": [{"quote": "twelve years. Then the town voted", "role": "kp"},
+                                                                {"quote": "46 percent", "role": "n"}]}]}), encoding="utf-8")
+        out = d / "o.html"
+        r = run("apply", str(page), str(sp), "--out", str(out))
+        self.assertEqual(r.returncode, 0, r.stdout)
+        html = out.read_text(encoding="utf-8")
+        self.assertIn('1946 about <span class="re-n" data-re="n">46 percent</span>', html)
+        a = run("audit", str(out), "--baseline", str(page))
+        self.assertIn("existing bold", a.stdout)
 
 
 if __name__ == "__main__":

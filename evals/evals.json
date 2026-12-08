@@ -1,0 +1,9 @@
+{
+  "skill_name": "reading-emphasis",
+  "evals": [
+    {"id": 1, "name": "zh-editorial-html", "prompt": "这篇长文大段文字读起来累，帮我加上恰到好处的重点，粗体和颜色都可以。", "files": ["a Chinese long-form HTML page with CSS variables and a light/dark toggle"], "expected_output": "≤1 key sentence per paragraph, key numbers in accent ink, 8–15% emphasis, text unchanged, readable in OS-dark and page-dark."},
+    {"id": 2, "name": "en-explainer-html", "prompt": "This explainer is a wall of text. Add tasteful emphasis so I can skim it.", "files": ["an English HTML explainer with lede, figure, footnotes, blockquote, ordered list"], "expected_output": "Lede, captions and footnotes untouched; key sentences are the paragraph's claim; footnote markers not broken."},
+    {"id": 3, "name": "obsidian-markdown", "prompt": "这篇笔记大段文字读起来累，在 Obsidian 里帮我划一下重点。", "files": ["an Obsidian note with frontmatter, wikilinks, callouts, tables, lists, existing bold"], "expected_output": "==highlights== and **numbers** only in prose; no syntax broken inside wikilinks, links, callouts, tables or frontmatter."},
+    {"id": 4, "name": "unfamiliar-layout-html", "prompt": "这页长文读起来累，帮我加上恰到好处的重点。", "files": ["an HTML page with unfamiliar class names, cards, timelines and inline images"], "expected_output": "Only real prose blocks marked; colours taken from the page's CSS; no visual conflict with page styles."}
+  ]
+}
