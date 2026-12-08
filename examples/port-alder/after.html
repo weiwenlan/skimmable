@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Port Alder：一座港城怎样留住贸易、却留不住工厂（虚构示例）</title>
+<style>
+:root { --paper: #fbfaf7; --ink: #1b1b1b; --muted: #5d6a72; --accent: #6E8D7F; --navy: #001643; color-scheme: light dark; }
+@media (prefers-color-scheme: dark) { :root { --paper: #101714; --ink: #e9ece9; --muted: #9fb0aa; --navy: #c9d8f0; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 19px/1.85 "Noto Serif SC", "Songti SC", Georgia, serif; }
+main { max-width: 680px; margin: 0 auto; padding: 72px 24px 96px; }
+.kicker { font: 600 13px/1.4 -apple-system, "PingFang SC", sans-serif; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+h1 { font-size: 40px; line-height: 1.2; color: var(--navy); margin: 12px 0 20px; }
+h2 { font-size: 24px; color: var(--navy); margin: 56px 0 12px; }
+.lede { font-size: 21px; color: var(--muted); }
+p { margin: 0 0 22px; }
+strong { font-weight: 700; }
+.note { font: 14px/1.6 -apple-system, "PingFang SC", sans-serif; color: var(--muted); border-top: 1px solid #ccc5; padding-top: 16px; margin-top: 48px; }
+/* reading-emphasis:start */
+:root { --re-wash: rgba(110,141,127,.28); --re-num: #001643; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]):not(.light):not([data-color-scheme="light"]) { --re-wash: rgba(154,175,165,.32); --re-num: #c9d8f0; } }
+:root[data-theme="dark"], :root.dark, html.dark, body.dark, :root[data-color-scheme="dark"] { --re-wash: rgba(154,175,165,.32); --re-num: #c9d8f0; }
+p strong.re-kp, li strong.re-kp, blockquote strong.re-kp { color: inherit; font-family: inherit; font-weight: 600; background: linear-gradient(transparent 58%, var(--re-wash) 58%); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.re-n { font-weight: 600; color: var(--re-num); font-variant-numeric: lining-nums tabular-nums; }
+p strong.re-term, li strong.re-term { color: inherit; font-family: inherit; font-weight: 600; }
+/* reading-emphasis:end */
+</style>
+</head>
+<body>
+<main>
+<div class="kicker">虚构示例 · Fictional sample</div>
+<h1>Port Alder：一座港城怎样留住贸易，却留不住工厂</h1>
+<p class="lede">河口的吊车还在转，城里却少了一半的烟囱。这篇示例文字用来演示 reading-emphasis：同一段落，扫一眼就能抓到结论。</p>
+
+<h2>河口的位置</h2>
+<p>Port Alder 坐在一条运河和一片深水湾的交汇处。十九世纪末，从内陆运来的煤和矿石在这里换上远洋货轮，城市的第一批工厂就沿着码头一字排开，因为把原料从船上卸下来、直接送进炉子，<strong class="re-kp" data-re="kp">是当时最便宜的生产方式</strong>。到 1910 年，码头两公里内集中了全市 <span class="re-n" data-re="n">70%</span> 的制造业岗位，工人步行就能上班。</p>
+<p>这种布局有一个前提：运费必须足够贵。只要把一吨矿石从港口再运到内陆要花掉它价值的四分之一，工厂就只能挨着码头。Port Alder 的繁荣，本质上是<strong class="re-kp" data-re="kp">运输成本替它挡住了竞争者</strong>，而不是城市本身有什么别处学不来的手艺。</p>
+
+<h2>运费下降之后</h2>
+<p>1950 年代，集装箱和州际公路先后到来。港口到内陆的运价在二十年里降了<span class="re-n" data-re="n">大约八成</span>，原本只能设在码头边的冶炼和装配，突然可以搬到地价更低、工会更弱的内陆小镇。<strong class="re-kp" data-re="kp">运费一降，工厂就不必再挨着港口</strong>，Port Alder 丢掉的是“非在这里不可”的理由，生意本身还在。</p>
+<p>港口本身反而更忙了。1980 年的吞吐量是 1950 年的 <span class="re-n" data-re="n">3.4 倍</span>，但码头需要的人手只剩原来的五分之一：一台岸桥起重机顶替了上百名装卸工。<strong class="re-kp" data-re="kp">贸易留了下来，岗位却没有</strong>，这是后来几十年所有争论的起点。</p>
+
+<h2>留下来的人</h2>
+<p>工厂迁走以后，码头附近的老街区人口在三十年里减少了 <span class="re-n" data-re="n">46%</span>，留下的多是年纪较大、没有车的家庭。新的物流园区建在城市外环，按班次排工，公交线路却一直没有延伸过去，于是<strong class="re-kp" data-re="kp">最需要工作的人，恰好住在离新岗位最远的地方</strong>。</p>
+<p>市政府试过两种办法。第一种是给回流的企业减税，十年里吸引来 <span class="re-n" data-re="n">12 家工厂</span>，但它们大多是自动化程度很高的车间，每家只雇了几十人。第二种是把旧仓库改成住宅和商铺，地价确实回升了，原来的住户却因为房租上涨，陆续搬去了更远的郊区；<strong class="re-kp" data-re="kp">搬走了多少户，至今没有任何统计</strong>。</p>
+
+<h2>这座城说明了什么</h2>
+<p>Port Alder 的经历说明，<strong class="re-kp" data-re="kp">港口城市的优势一开始就是借来的</strong>：借的是昂贵的运费。运费降下来，港口照样繁忙，城市却要重新回答“为什么在这里”。吊车和货轮回答不了这个问题，能回答的是人：技能、学校，以及让人留得下来的街区。</p>
+<p class="note">这是一篇为演示而写的虚构文章，地名、年份和数字均为示意，不对应任何真实城市。</p>
+</main>
+</body>
+</html>
