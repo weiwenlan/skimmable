@@ -21,7 +21,7 @@ npx skills add weiwenlan/reading-emphasis
 /plugin install reading-emphasis@reading-emphasis
 ```
 
-Or copy `skills/reading-emphasis/` into your agent's skills folder. You need Python 3.9 or later; the script uses only the standard library and has no other dependencies.
+Or copy `skills/reading-emphasis/` into your agent's skills folder. You need Python 3.10 or later; the script uses only the standard library and has no other dependencies.
 
 ## Use
 

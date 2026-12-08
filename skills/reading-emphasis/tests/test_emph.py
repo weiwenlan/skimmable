@@ -182,5 +182,21 @@ class HtmlStructure(unittest.TestCase):
         self.assertIn("existing bold", a.stdout)
 
 
+class RealWorldHtml(unittest.TestCase):
+    def test_unclosed_paragraphs_and_page_wide_body_classes(self):
+        d = Path(tempfile.mkdtemp())
+        page = d / "w.html"
+        page.write_text("""<html class="toc-available"><body class="references-enabled">
+<nav class="toc"><h2>Contents</h2><ul><li>Background and a long table-of-contents entry that is not prose at all</li></ul></nav>
+<div class="content"><h2>Background</h2>
+<p>The first paragraph is never closed and runs on long enough to be a real candidate block here.
+<p>The second paragraph starts right away, which closes the first one implicitly in HTML parsing rules.
+<div class="navbox"><p>Navigation box text that is long enough to look like prose but is just links.</p></div>
+</div></body></html>""", encoding="utf-8")
+        blocks = json.loads(run("extract", str(page), "--json", "--min-chars", "1").stdout)
+        self.assertEqual([b["text"][:10] for b in blocks], ["The first ", "The second"])
+        self.assertTrue(all(b["section"] == "Background" for b in blocks))
+
+
 if __name__ == "__main__":
     unittest.main()

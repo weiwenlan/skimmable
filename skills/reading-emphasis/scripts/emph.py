@@ -13,13 +13,17 @@ whitespace, case, quote style, Markdown syntax, footnote markers and link URLs;
 it may cross inline tags but never cuts one in half, and it never edits text.
 """
 import argparse, difflib, html as H, json, os, re, sys, unicodedata
+from html.parser import HTMLParser
 from pathlib import Path
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 ROLES = ("kp", "n", "term")
 PRIORITY = {"kp": 0, "n": 1, "term": 2}
-DEFAULT_SKIP = (r"hero|credit|caption|source|foot-?notes?|end-?notes?|bibliograph|colophon|meta|kicker|lede|"
-                r"toc|nav|byline|breadcrumb|legend|route|itinerary|verdict|boundary|related|refs?\b|references")
+# Matched against class/id names on word-part boundaries (so `nav` hits `site-nav`, not `canvas`).
+DEFAULT_SKIP = (r"hero|credits?|captions?|sources?|foot-?notes?|end-?notes?|bibliography|colophon|meta(data)?|kicker|lede|"
+                r"toc|toccolours|nav|navbox|navbar|byline|breadcrumbs?|legend|route|itinerary|verdict|boundary|related|"
+                r"refs?|references|reflist|infobox|sidebar|hatnote|ambox|catlinks|printfooter|noprint|gallery|"
+                r"thumbcaption|shortdescription|mw-editsection|share|social|newsletter|cookie|banner|promo|advert|comments?")
 SKIP_ROLES = {"doc-endnotes", "doc-footnote", "doc-bibliography", "doc-pullquote", "navigation", "contentinfo", "note"}
 SKIP_ANCESTORS = {"table", "figure", "figcaption", "nav", "footer", "aside", "blockquote", "script", "style",
                   "template", "code", "pre", "svg", "header"}
@@ -97,50 +101,98 @@ def html_chars(raw):
     return out
 
 
+BLOCK_LEVEL = {"address", "article", "aside", "blockquote", "details", "div", "dl", "fieldset", "figcaption", "figure",
+               "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "main", "nav", "ol", "p", "pre",
+               "section", "table", "ul"}
+
+
+class _Scan(HTMLParser):
+    """Find <p>/<li> blocks with HTML's implicit-close rules and their ancestor context."""
+
+    def __init__(self, src, skip):
+        super().__init__(convert_charrefs=False)
+        self.src, self.skip = src, skip
+        self.lines = [0] + [m.end() for m in re.finditer("\n", src)]
+        self.stack, self.out, self.heading, self.h = [], [], "", None
+
+    def off(self):
+        line, col = self.getpos()
+        return self.lines[line - 1] + col
+
+    def close_to(self, idx, end):
+        while len(self.stack) > idx:
+            node = self.stack.pop()
+            if node["tag"] in ("p", "li"):
+                self.emit(node, end)
+
+    def emit(self, node, end):
+        inner = self.src[node["inner"]:end]
+        if node["tag"] == "li" and re.search(r"<p\b", inner):
+            return
+        ancestors = self.stack
+        if any(x["tag"] in ("p", "li") for x in ancestors):
+            return
+        reason = ""
+        bad = next((x["tag"] for x in ancestors if x["tag"] in SKIP_ANCESTORS), None)
+        if bad:
+            reason = f"inside {bad}"
+        elif self.skip:
+            for x in [node] + [y for y in ancestors[::-1] if y["tag"] not in ("html", "body")]:  # page-wide flags
+                hit = self.skip.search(x["cls"]) or self.skip.search(x["id"])
+                if hit:
+                    reason = f"class/id ~ {hit.group(0).strip('-_ ')}"
+                    break
+        if not reason:
+            r = next((x["role"] for x in [node] + ancestors[::-1] if x["role"] in SKIP_ROLES), "")
+            reason = f"role={r}" if r else ""
+        self.out.append({"start": node["inner"], "end": end, "section": self.heading, "skip": reason})
+
+    def handle_starttag(self, tag, attrs):
+        start = self.off()
+        d = dict(attrs)
+        if tag in BLOCK_LEVEL or tag == "li":
+            for k in range(len(self.stack) - 1, -1, -1):  # implicit </p>, and </li> before a sibling <li>
+                t = self.stack[k]["tag"]
+                if t == "p" or (tag == "li" and t == "li"):
+                    self.close_to(k, start)
+                    break
+                if t in ("ul", "ol", "table", "div", "section", "article", "blockquote", "td", "th", "body", "main"):
+                    break
+        if tag in VOID:
+            return
+        self.stack.append({"tag": tag, "cls": d.get("class") or "", "id": d.get("id") or "",
+                           "role": d.get("role") or "", "inner": start + len(self.get_starttag_text() or "")})
+        if tag in ("h2", "h3") and not any(
+                x["tag"] in SKIP_ANCESTORS - {"header"} or (self.skip and x["tag"] not in ("html", "body") and
+                                                        (self.skip.search(x["cls"]) or self.skip.search(x["id"])))
+                for x in self.stack[:-1]):
+            self.h, self.h_start = tag, self.stack[-1]["inner"]
+
+    def handle_startendtag(self, tag, attrs):
+        pass
+
+    def handle_endtag(self, tag):
+        end = self.off()
+        if tag == self.h:
+            self.heading = re.sub(r"\s+", " ", H.unescape(re.sub(r"<[^>]+>", "", self.src[self.h_start:end]))).strip()
+            self.h = None
+        idx = next((k for k in range(len(self.stack) - 1, -1, -1) if self.stack[k]["tag"] == tag), None)
+        if idx is not None:
+            self.close_to(idx, end)
+
+    def close(self):
+        super().close()
+        self.close_to(0, len(self.src))
+
+
 def html_blocks(src, skip_re):
     """All <p>/<li> blocks (stable numbering), each flagged skipped or not."""
-    skip = re.compile(skip_re, re.I) if skip_re else None
-    out, stack, heading, in_h = [], [], "", None
-    scan = re.sub(r"(<(script|style|template|textarea)\b[^>]*>)(.*?)(</\2\s*>)",
-                  lambda m: m.group(1) + " " * len(m.group(3)) + m.group(4), src, flags=re.S | re.I)
-    scan = re.sub(r"<!--.*?-->", lambda m: " " * len(m.group(0)), scan, flags=re.S)
-    for m in TAG_RE.finditer(scan):
-        closing, tag, attrs = m.group(1), m.group(2).lower(), m.group(3)
-        if closing:
-            if tag == in_h:
-                heading = re.sub(r"\s+", " ", H.unescape(re.sub(r"<[^>]+>", "", scan[h_start:m.start()]))).strip()
-                in_h = None
-            idx = next((k for k in range(len(stack) - 1, -1, -1) if stack[k]["tag"] == tag), None)
-            if idx is None:
-                continue
-            node, ancestors = stack[idx], stack[:idx]
-            del stack[idx:]
-            if tag not in ("p", "li"):
-                continue
-            inner = src[node["inner"]:m.start()]
-            if tag == "li" and re.search(r"<p\b", inner):
-                continue
-            if any(x["tag"] in ("p", "li") for x in ancestors):
-                continue
-            reason = ""
-            if any(x["tag"] in SKIP_ANCESTORS for x in ancestors):
-                reason = "inside " + next(x["tag"] for x in ancestors if x["tag"] in SKIP_ANCESTORS)
-            elif skip:
-                for x in [node] + ancestors[::-1]:
-                    hit = skip.search(x["cls"]) or skip.search(x["id"])
-                    if hit:
-                        reason = f"class/id ~ {hit.group(0)}"
-                        break
-            if not reason:
-                r = next((x["role"] for x in [node] + ancestors[::-1] if x["role"] in SKIP_ROLES), "")
-                reason = f"role={r}" if r else ""
-            out.append({"start": node["inner"], "end": m.start(), "section": heading, "skip": reason})
-        elif tag not in VOID and not attrs.rstrip().endswith("/"):
-            stack.append({"tag": tag, "cls": attr(attrs, "class"), "id": attr(attrs, "id"),
-                          "role": attr(attrs, "role"), "inner": m.end()})
-            if tag in ("h2", "h3"):
-                in_h, h_start = tag, m.end()
-    out.sort(key=lambda b: b["start"])
+    alts = skip_re or ""
+    skip = re.compile(rf"(?<![a-z0-9])(?:{alts})(?![a-z0-9])", re.I) if alts else None
+    sc = _Scan(src, skip)
+    sc.feed(src)
+    sc.close()
+    out = sorted(sc.out, key=lambda b: b["start"])
     for i, b in enumerate(out):
         b["i"] = i
     return out

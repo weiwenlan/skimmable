@@ -24,7 +24,7 @@ Leave alone: hero, lede, captions, credits, tables, headings, footnotes/endnotes
 ## Workflow
 
 ```bash
-E="<this skill's directory>/scripts/emph.py"         # Python 3.9+, standard library only
+E="<this skill's directory>/scripts/emph.py"         # Python 3.10+, standard library only
 P="/path/to/page.html"                              # quote paths: real ones have spaces, CJK, dashes
 W="<any scratch dir>"                               # e.g. $(mktemp -d), or a folder next to your work
 python3 "$E" taste                                  # 1. read the file it prints first

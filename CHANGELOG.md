@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1 — 2026-12-07
+
+- HTML blocks are found with `html.parser` and HTML's implicit-close rules again (unclosed `<p>`, sibling `<li>`), fixing real-world pages such as Wikipedia where regex scanning desynced.
+- Skip-class matching uses word-part boundaries and ignores page-wide `<html>`/`<body>` classes (`vector-toc-available` no longer hides a whole article); adds common non-prose names (infobox, navbox, hatnote, reflist, sidebar, share, cookie…).
+- Headings inside skipped regions no longer become section names.
+- CI: Python 3.10 and 3.13 (3.9 is gone from current runners); docs say Python 3.10+.
+
 ## 0.2.0 — 2026-12-07
 
 Driven by three blind evaluations (English explainer, real Obsidian note, unfamiliar Chinese layout).
