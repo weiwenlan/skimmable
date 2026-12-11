@@ -5,6 +5,7 @@
 [![test](https://github.com/weiwenlan/skimmable/actions/workflows/test.yml/badge.svg)](https://github.com/weiwenlan/skimmable/actions/workflows/test.yml)
 [![release](https://img.shields.io/github/v/release/weiwenlan/skimmable?color=6E8D7F)](https://github.com/weiwenlan/skimmable/releases)
 [![license](https://img.shields.io/badge/license-MIT-001643)](LICENSE)
+[![awesome-copilot](https://img.shields.io/badge/listed%20in-awesome--copilot-8250df)](https://github.com/github/awesome-copilot/blob/main/plugins/external.json)
 ![agents](https://img.shields.io/badge/works%20with-Claude%20Code%20·%20Codex%20·%20Cursor%20·%20Copilot-555)
 
 **Make any long page skimmable — without changing a word.**
@@ -42,8 +43,8 @@ npx skills add weiwenlan/skimmable
 /plugin marketplace add weiwenlan/skimmable
 /plugin install skimmable@skimmable
 
-# GitHub Copilot CLI plugin
-copilot plugin install weiwenlan/skimmable
+# GitHub Copilot CLI: listed in the default awesome-copilot marketplace
+copilot plugin install skimmable@awesome-copilot
 ```
 
 Or copy `skills/skimmable/` into your agent's skills folder. You need Python 3.10 or later; the script uses only the standard library and has no other dependencies.

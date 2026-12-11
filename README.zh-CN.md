@@ -5,6 +5,7 @@
 [![test](https://github.com/weiwenlan/skimmable/actions/workflows/test.yml/badge.svg)](https://github.com/weiwenlan/skimmable/actions/workflows/test.yml)
 [![release](https://img.shields.io/github/v/release/weiwenlan/skimmable?color=6E8D7F)](https://github.com/weiwenlan/skimmable/releases)
 [![license](https://img.shields.io/badge/license-MIT-001643)](LICENSE)
+[![awesome-copilot](https://img.shields.io/badge/listed%20in-awesome--copilot-8250df)](https://github.com/github/awesome-copilot/blob/main/plugins/external.json)
 ![agents](https://img.shields.io/badge/works%20with-Claude%20Code%20·%20Codex%20·%20Cursor%20·%20Copilot-555)
 
 **让任何长文一眼能扫读，而且一个字都不改。**
@@ -50,8 +51,8 @@ npx skills add weiwenlan/skimmable
 /plugin marketplace add weiwenlan/skimmable
 /plugin install skimmable@skimmable
 
-# GitHub Copilot CLI 插件
-copilot plugin install weiwenlan/skimmable
+# GitHub Copilot CLI：已收录进默认的 awesome-copilot marketplace
+copilot plugin install skimmable@awesome-copilot
 ```
 
 也可以直接把 `skills/skimmable/` 拷进你 agent 的 skills 目录。需要 Python 3.10 以上，只用标准库，没有其他依赖。
